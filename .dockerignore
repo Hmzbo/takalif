@@ -14,3 +14,10 @@
 .env
 .env.local
 **/.vite
+**/target
+**/sidecar-build
+packages/desktop/src-tauri/binaries
+packages/companion/android/.gradle
+packages/companion/android/app/src/main/assets
+packages/companion/android/capacitor-cordova-android-plugins
+review-reports

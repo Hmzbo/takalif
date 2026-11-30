@@ -164,10 +164,12 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
   }) as FastifyInstance;
   const allowedOrigins = new Set(options.allowedOrigins ?? []);
   const clock = options.now ?? wallClock;
-  // Reassignable: rotation replaces the accepted token in place.
-  let authToken = options.auth?.token;
-  const authDir = options.auth?.tokenDir;
-  const authPinned = options.auth?.pinned ?? false;
+  // Shared mutable state: when HTTP and HTTPS listeners share the same
+  // options.auth reference, rotating the token on loopback immediately
+  // updates what the LAN TLS listener enforces.
+  const authState = options.auth ?? null;
+  const authDir = authState?.tokenDir;
+  const authPinned = authState?.pinned ?? false;
   const tls = options.tls ?? null;
   const onWindows = options.windows ?? process.platform === 'win32';
   const firewallExecutor: FirewallExecutor = options.firewallExecutor ?? windowsFirewallExecutor;
@@ -442,7 +444,15 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
     // Explicit allowlist rather than a spread, so a future column cannot
     // silently become client-writable.
     const patch: UpdateRuleInput = { effectiveFrom };
-    if (typeof input.title === 'string') patch.title = input.title.trim();
+    if (input.title !== undefined) {
+      if (typeof input.title !== 'string') return badRequest(reply, 'title must be a string');
+      const trimmedTitle = input.title.trim();
+      if (!trimmedTitle) return badRequest(reply, 'title is required');
+      if (trimmedTitle.length > MAX_TEXT) {
+        return badRequest(reply, `title must be at most ${MAX_TEXT} characters`);
+      }
+      patch.title = trimmedTitle;
+    }
     if (input.description !== undefined) patch.description = description.value;
     if (input.category !== undefined) patch.category = category.value;
     if (rrule !== undefined) patch.rrule = rrule;
@@ -486,8 +496,10 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
     const q = body(req.query);
     const rrule = single(q.rrule);
     const dtstartDate = single(q.dtstartDate);
+    const calendarParam = single(q.calendar);
     const settings = readSettings(db);
-    const effectiveFrom = single(q.effectiveFrom) ?? todayInTimeZone(settings.timezone, clock());
+    const now = clock();
+    const effectiveFrom = single(q.effectiveFrom) ?? todayInTimeZone(settings.timezone, now);
 
     if (!isValidDate(effectiveFrom)) return badRequest(reply, 'effectiveFrom must be YYYY-MM-DD');
     if (dtstartDate !== undefined && !isValidDate(dtstartDate)) {
@@ -496,9 +508,17 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
     if (rrule !== undefined && !validateRRule(rrule, effectiveFrom)) {
       return badRequest(reply, `Invalid or unsupported RRULE: ${rrule}`);
     }
+    let calendar: CalendarKind | undefined;
+    if (calendarParam !== undefined) {
+      try {
+        calendar = resolveCalendar(calendarParam, settings.defaultCalendar);
+      } catch (error) {
+        return badRequest(reply, (error as Error).message);
+      }
+    }
     if (!readRules(db, true).some((r) => r.id === id)) return notFound(reply, 'Rule not found');
 
-    return previewRuleEdit(db, id, { rrule, dtstartDate, effectiveFrom });
+    return previewRuleEdit(db, id, { rrule, dtstartDate, calendar, effectiveFrom }, now);
   });
 
   app.delete('/api/rules/:id', async (req, reply) => {
@@ -545,6 +565,9 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
       return badRequest(reply, 'from and to must be YYYY-MM-DD');
     }
     if (to < from) return badRequest(reply, 'to must not precede from');
+    if (daysBetween(from, to) > MAX_REPORT_SPAN_DAYS) {
+      return badRequest(reply, `range must not exceed ${MAX_REPORT_SPAN_DAYS} days`);
+    }
     const rules = new Map(readRules(db, true).map((r) => [r.id, r]));
     return readOccurrences(db, from, to).map((o) => decorate(o, rules));
   });
@@ -783,7 +806,7 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
     const plan = sync();
     const range = resolveRange(body(req.query), plan.today);
     if ('error' in range) return badRequest(reply, range.error);
-    return buildPeriodReport(db, range.from, range.to);
+    return buildPeriodReport(db, range.from, range.to, clock());
   });
 
   // -- export / import ------------------------------------------------------
@@ -856,7 +879,7 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
    * configured, since there is nothing to pair with.
    */
   app.get('/api/pairing', async (req, reply) => {
-    if (!authToken) return badRequest(reply, 'LAN pairing is not enabled on this server');
+    if (!authState?.token) return badRequest(reply, 'LAN pairing is not enabled on this server');
     if (!isLoopback(req.ip)) {
       reply.code(403).send({ error: 'Pairing details are only available on this machine' });
       return;
@@ -867,7 +890,7 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
     return {
       lanIP: nics[0]?.address ?? null,
       interfaces: nics,
-      token: authToken,
+      token: authState.token,
       fingerprint: tls?.fingerprint ?? null,
       httpsPort: tls?.httpsPort ?? null,
     };
@@ -881,7 +904,7 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
    * spawns at boot.
    */
   app.post('/api/pairing/firewall', async (req, reply) => {
-    if (!authToken) return badRequest(reply, 'LAN pairing is not enabled on this server');
+    if (!authState?.token) return badRequest(reply, 'LAN pairing is not enabled on this server');
     if (!isLoopback(req.ip)) {
       reply.code(403).send({ error: 'Only this machine may change its own firewall' });
       return;
@@ -901,7 +924,7 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
    * code that was shown to the wrong eyes dies on demand — no file spelunking.
    */
   app.post('/api/pairing/rotate', async (req, reply) => {
-    if (!authToken || !authDir) return badRequest(reply, 'LAN pairing is not enabled on this server');
+    if (!authState?.token || !authDir) return badRequest(reply, 'LAN pairing is not enabled on this server');
     if (!isLoopback(req.ip)) {
       reply.code(403).send({ error: 'Pairing details are only available on this machine' });
       return;
@@ -915,13 +938,13 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
       );
     }
     try {
-      authToken = rotateToken(authDir);
+      authState.token = rotateToken(authDir);
     } catch (error) {
       req.log.error({ err: error }, 'pairing rotation failed to persist');
       reply.code(500).send({ error: 'Could not write the new code' });
       return;
     }
-    return { token: authToken };
+    return { token: authState.token };
   });
 
   /**
@@ -947,6 +970,7 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
     // Matched on the path, not the raw URL, so a query string on an exempt
     // route cannot flip the decision.
     const pathname = request.url.split('?')[0] ?? '';
+    const authToken = authState?.token;
     if (
       authToken &&
       pathname.startsWith('/api/') &&

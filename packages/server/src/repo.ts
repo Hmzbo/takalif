@@ -387,6 +387,7 @@ export function previewRuleEdit(
   db: DB,
   ruleId: string,
   input: UpdateRuleInput,
+  now: Date = new Date(),
 ): {
   added: string[];
   withdrawn: Occurrence[];
@@ -401,11 +402,18 @@ export function previewRuleEdit(
   const current = toRule(row);
   const nextRrule = input.rrule ?? current.rrule;
   const nextDtstart = input.dtstartDate ?? current.dtstartDate;
-  if (nextRrule === current.rrule && nextDtstart === current.dtstartDate) return empty;
+  const nextCalendar =
+    input.calendar && isKnownCalendar(input.calendar) ? input.calendar : current.calendar;
+  if (
+    nextRrule === current.rrule &&
+    nextDtstart === current.dtstartDate &&
+    nextCalendar === current.calendar
+  ) {
+    return empty;
+  }
 
   // One clock for the whole probe: reading it twice could straddle midnight and
   // produce a window the plan cannot reconcile against.
-  const now = new Date();
   const today = todayInTimeZone(settings.timezone, now);
   const from = addDays(
     addDays(today, -safeWindowDays(settings.lookbackDays, DEFAULT_SETTINGS.lookbackDays)),
@@ -423,9 +431,9 @@ export function previewRuleEdit(
   const existing = readOccurrences(db, from, to);
   const probe = generatePlan({
     settings,
-    rules: [{ ...current, rrule: nextRrule, dtstartDate: nextDtstart }],
+    rules: [{ ...current, rrule: nextRrule, dtstartDate: nextDtstart, calendar: nextCalendar }],
     versions: [
-      ...versions.filter((v) => v.ruleId !== ruleId),
+      ...versions,
       {
         id: 'preview',
         ruleId,
@@ -541,7 +549,7 @@ export function changeOccurrenceStatus(
   if (!existing) return { ok: false, reason: 'not-found' };
   if (isOccurrenceElapsed(existing, settings, now)) return { ok: false, reason: 'elapsed' };
 
-  const ts = nowIso();
+  const ts = now.toISOString();
   db.transaction(() => {
     db.prepare(
       `UPDATE occurrences SET status = ?, completed_at = ?, updated_at = ?
@@ -1011,10 +1019,15 @@ export function readLedgerRows(db: DB, from: string, to: string): LedgerCsvRow[]
 // Reports
 // ---------------------------------------------------------------------------
 
-export function buildPeriodReport(db: DB, from: string, to: string): PeriodReport {
+export function buildPeriodReport(
+  db: DB,
+  from: string,
+  to: string,
+  now: Date = new Date(),
+): PeriodReport {
   const settings = readSettings(db);
   const rules = readRules(db, true);
-  const today = todayInTimeZone(settings.timezone, new Date());
+  const today = todayInTimeZone(settings.timezone, now);
   return buildReport({
     settings,
     today,
