@@ -444,7 +444,15 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
     // Explicit allowlist rather than a spread, so a future column cannot
     // silently become client-writable.
     const patch: UpdateRuleInput = { effectiveFrom };
-    if (typeof input.title === 'string') patch.title = input.title.trim();
+    if (input.title !== undefined) {
+      if (typeof input.title !== 'string') return badRequest(reply, 'title must be a string');
+      const trimmedTitle = input.title.trim();
+      if (!trimmedTitle) return badRequest(reply, 'title is required');
+      if (trimmedTitle.length > MAX_TEXT) {
+        return badRequest(reply, `title must be at most ${MAX_TEXT} characters`);
+      }
+      patch.title = trimmedTitle;
+    }
     if (input.description !== undefined) patch.description = description.value;
     if (input.category !== undefined) patch.category = category.value;
     if (rrule !== undefined) patch.rrule = rrule;
@@ -488,8 +496,10 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
     const q = body(req.query);
     const rrule = single(q.rrule);
     const dtstartDate = single(q.dtstartDate);
+    const calendarParam = single(q.calendar);
     const settings = readSettings(db);
-    const effectiveFrom = single(q.effectiveFrom) ?? todayInTimeZone(settings.timezone, clock());
+    const now = clock();
+    const effectiveFrom = single(q.effectiveFrom) ?? todayInTimeZone(settings.timezone, now);
 
     if (!isValidDate(effectiveFrom)) return badRequest(reply, 'effectiveFrom must be YYYY-MM-DD');
     if (dtstartDate !== undefined && !isValidDate(dtstartDate)) {
@@ -498,9 +508,17 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
     if (rrule !== undefined && !validateRRule(rrule, effectiveFrom)) {
       return badRequest(reply, `Invalid or unsupported RRULE: ${rrule}`);
     }
+    let calendar: CalendarKind | undefined;
+    if (calendarParam !== undefined) {
+      try {
+        calendar = resolveCalendar(calendarParam, settings.defaultCalendar);
+      } catch (error) {
+        return badRequest(reply, (error as Error).message);
+      }
+    }
     if (!readRules(db, true).some((r) => r.id === id)) return notFound(reply, 'Rule not found');
 
-    return previewRuleEdit(db, id, { rrule, dtstartDate, effectiveFrom });
+    return previewRuleEdit(db, id, { rrule, dtstartDate, calendar, effectiveFrom }, now);
   });
 
   app.delete('/api/rules/:id', async (req, reply) => {
@@ -547,6 +565,9 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
       return badRequest(reply, 'from and to must be YYYY-MM-DD');
     }
     if (to < from) return badRequest(reply, 'to must not precede from');
+    if (daysBetween(from, to) > MAX_REPORT_SPAN_DAYS) {
+      return badRequest(reply, `range must not exceed ${MAX_REPORT_SPAN_DAYS} days`);
+    }
     const rules = new Map(readRules(db, true).map((r) => [r.id, r]));
     return readOccurrences(db, from, to).map((o) => decorate(o, rules));
   });
@@ -785,7 +806,7 @@ export function buildApp(db: DB, options: BuildAppOptions = {}): FastifyInstance
     const plan = sync();
     const range = resolveRange(body(req.query), plan.today);
     if ('error' in range) return badRequest(reply, range.error);
-    return buildPeriodReport(db, range.from, range.to);
+    return buildPeriodReport(db, range.from, range.to, clock());
   });
 
   // -- export / import ------------------------------------------------------

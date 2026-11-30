@@ -267,10 +267,14 @@ export const api = {
       effectiveFrom?: string;
     },
   ) => request<Rule>(`/api/rules/${id}`, withBody('PATCH', input)),
-  editPreview: (id: string, params: { rrule?: string; dtstartDate?: string; effectiveFrom?: string }) => {
+  editPreview: (
+    id: string,
+    params: { rrule?: string; dtstartDate?: string; calendar?: CalendarKind; effectiveFrom?: string },
+  ) => {
     const q = new URLSearchParams();
     if (params.rrule) q.set('rrule', params.rrule);
     if (params.dtstartDate) q.set('dtstartDate', params.dtstartDate);
+    if (params.calendar) q.set('calendar', params.calendar);
     if (params.effectiveFrom) q.set('effectiveFrom', params.effectiveFrom);
     return request<EditPreview>(`/api/rules/${id}/edit-preview?${q.toString()}`);
   },

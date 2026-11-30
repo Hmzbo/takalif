@@ -9,6 +9,7 @@ import {
   toHijri,
   type HijriDate,
 } from '../src/calendars.js';
+import { expandRRule, InvalidRRuleError } from '../src/rrule.js';
 
 describe('calendar kinds', () => {
   it('recognises the supported set', () => {
@@ -160,5 +161,45 @@ describe('the fasting use case', () => {
     }
     expect(shortMonth).toBeGreaterThan(0);
     expect(toGregorian({ year: 1448, month: shortMonth, day: 30 }, 'islamic-umalqura')).toBeNull();
+  });
+
+  it('respects dtstart and INTERVAL on Hijri rules, and throws InvalidRRuleError on malformed rules', () => {
+    // dtstart is 2026-07-15, so June 2026 (1448-01-13..15) must not be emitted
+    // even when `from` starts in June.
+    const clipped = expandRRule({
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=13,14,15',
+      dtstart: '2026-07-15',
+      from: '2026-06-01',
+      to: '2026-08-31',
+      calendar: 'islamic-umalqura',
+    });
+    expect(clipped).toEqual([
+      '2026-07-27',
+      '2026-07-28',
+      '2026-07-29',
+      '2026-08-26',
+      '2026-08-27',
+      '2026-08-28',
+    ]);
+
+    // INTERVAL=2 from 1448-01 (2026-06-20) hits months 1 and 3, skipping month 2 (July).
+    const everyTwoMonths = expandRRule({
+      rrule: 'FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=13',
+      dtstart: '2026-06-20',
+      from: '2026-06-01',
+      to: '2026-09-05',
+      calendar: 'islamic-umalqura',
+    });
+    expect(everyTwoMonths).toEqual(['2026-06-28', '2026-08-26']);
+
+    expect(() =>
+      expandRRule({
+        rrule: 'FREQ=NONSENSE;BYMONTHDAY=13',
+        dtstart: '2026-06-01',
+        from: '2026-06-01',
+        to: '2026-08-31',
+        calendar: 'islamic-umalqura',
+      }),
+    ).toThrow(InvalidRRuleError);
   });
 });
