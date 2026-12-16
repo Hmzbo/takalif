@@ -1,0 +1,234 @@
+package app.takalif.core
+
+import java.time.Instant
+
+/**
+ * Statistics — Kotlin port of `packages/core/src/stats.ts`.
+ *
+ * Adherence is `done / (done + missed)`: skipped days leave the denominator
+ * (a holiday is not a failure), pending days are not elapsed yet, and with
+ * nothing elapsed adherence is null (rendered as an em dash, never 0%).
+ */
+
+data class OccurrenceCounts(
+    val done: Int = 0,
+    val missed: Int = 0,
+    val skipped: Int = 0,
+    val pending: Int = 0,
+    /** done + missed + skipped. Pending is not elapsed yet. */
+    val elapsed: Int = 0,
+    /** Every row in range, including those still pending. */
+    val total: Int = 0,
+)
+
+fun countOccurrences(occurrences: List<Occurrence>): OccurrenceCounts {
+    var done = 0
+    var missed = 0
+    var skipped = 0
+    var pending = 0
+    var elapsed = 0
+    for (occ in occurrences) {
+        if (occ.status == OccurrenceStatus.PENDING) {
+            pending++
+            continue
+        }
+        elapsed++
+        when (occ.status) {
+            OccurrenceStatus.DONE -> done++
+            OccurrenceStatus.MISSED -> missed++
+            else -> skipped++
+        }
+    }
+    return OccurrenceCounts(done, missed, skipped, pending, elapsed, occurrences.size)
+}
+
+data class Behind(val last7: Int, val last30: Int)
+
+data class AdherenceSummary(
+    val counts: OccurrenceCounts,
+    /**
+     * `done / (done + missed)`. Null when nothing has elapsed yet, which the
+     * UI renders as an em dash rather than a misleading 0%.
+     */
+    val adherence: Double?,
+    /** Fraction of elapsed occurrences that were skipped, for display context. */
+    val skipRate: Double?,
+    /** Completed after `dueTime`, only for occurrences that carry one. */
+    val late: Int,
+    val lateRate: Double?,
+    /** Misses in the trailing 7 / 30 days — "you are 3 days behind". */
+    val behind: Behind,
+)
+
+fun summarise(
+    occurrences: List<Occurrence>,
+    today: LocalDate,
+    settings: Settings,
+    @Suppress("UNUSED_PARAMETER") now: Instant = Instant.now(),
+): AdherenceSummary {
+    val counts = countOccurrences(occurrences)
+    val denominator = counts.done + counts.missed
+
+    // Lateness is derived from `completed_at` versus the occurrence's own due
+    // time, so it never needs to be stored as a separate state.
+    var late = 0
+    for (occ in occurrences) {
+        if (occ.status != OccurrenceStatus.DONE || occ.dueTime == null || occ.completedAt == null) continue
+        val due = Timezones.zonedTimeToUtc(occ.scheduledDate, occ.dueTime, settings.timezone)
+        val completed = runCatching { Instant.parse(occ.completedAt) }.getOrNull() ?: continue
+        if (completed.isAfter(due)) late++
+    }
+
+    val cutoff7 = Dates.addDays(today, -7)
+    val cutoff30 = Dates.addDays(today, -30)
+    val behind = Behind(
+        last7 = occurrences.count {
+            it.status == OccurrenceStatus.MISSED && Dates.isWithin(it.scheduledDate, cutoff7, today)
+        },
+        last30 = occurrences.count {
+            it.status == OccurrenceStatus.MISSED && Dates.isWithin(it.scheduledDate, cutoff30, today)
+        },
+    )
+
+    return AdherenceSummary(
+        counts = counts,
+        adherence = if (denominator == 0) null else counts.done.toDouble() / denominator,
+        skipRate = if (counts.elapsed == 0) null else counts.skipped.toDouble() / counts.elapsed,
+        late = late,
+        lateRate = if (counts.done == 0) null else late.toDouble() / counts.done,
+        behind = behind,
+    )
+}
+
+data class Streak(
+    val current: Int,
+    val best: Int,
+    val longestRunStart: LocalDate?,
+)
+
+/**
+ * Walk elapsed occurrences newest-first. `done` extends the run, `missed`
+ * breaks it, and `skipped` is neutral: a holiday neither extends a streak
+ * nor destroys one. `pending` is not a terminal state, so it is skipped
+ * rather than treated as a break.
+ */
+fun computeStreak(occurrences: List<Occurrence>, today: LocalDate): Streak {
+    val elapsed = occurrences
+        .filter { it.status != OccurrenceStatus.PENDING }
+        .sortedByDescending { it.scheduledDate }
+
+    // Walking newest-first, a run is only complete once a miss or the end of
+    // the list is reached. `start` therefore holds the chronologically oldest
+    // date of that run, because the last write within a run is its earliest.
+    data class Run(val length: Int, val start: LocalDate?)
+
+    var run = 0
+    var start: LocalDate? = null
+    val runs = mutableListOf<Run>()
+
+    for (occ in elapsed) {
+        if (occ.status == OccurrenceStatus.MISSED) {
+            runs.add(Run(run, start))
+            run = 0
+            start = null
+            continue
+        }
+        // `skipped` is neutral: it neither extends a streak nor destroys one.
+        if (occ.status != OccurrenceStatus.DONE) continue
+        start = occ.scheduledDate
+        run++
+    }
+    runs.add(Run(run, start))
+
+    val current = runs.firstOrNull()?.length ?: 0
+    val bestRun = runs.reduce { a, b -> if (b.length > a.length) b else a }
+
+    return Streak(
+        current = current,
+        best = bestRun.length,
+        longestRunStart = if (bestRun.length > 0) bestRun.start else null,
+    )
+}
+
+data class TrendPoint(
+    val bucket: LocalDate,
+    val adherence: Double?,
+    val counts: OccurrenceCounts,
+)
+
+/**
+ * Adherence bucketed by month, for a sparkline across months. Single pass:
+ * occurrences are grouped by their `YYYY-MM` prefix and each bucket is then
+ * read off the group.
+ */
+fun monthlyTrend(
+    occurrences: List<Occurrence>,
+    from: LocalDate,
+    to: LocalDate,
+): List<TrendPoint> {
+    val grouped = HashMap<String, MutableList<Occurrence>>()
+    for (occ in occurrences) {
+        grouped.getOrPut(occ.scheduledDate.take(7)) { mutableListOf() }.add(occ)
+    }
+    return Dates.eachMonth(from, to).map { bucket ->
+        val counts = countOccurrences(grouped[bucket.take(7)] ?: emptyList())
+        val denominator = counts.done + counts.missed
+        TrendPoint(
+            bucket = bucket,
+            adherence = if (denominator == 0) null else counts.done.toDouble() / denominator,
+            counts = counts,
+        )
+    }
+}
+
+data class RuleBreakdown(
+    val ruleId: String,
+    val title: String,
+    val summary: AdherenceSummary,
+    val streak: Streak?,
+)
+
+data class PeriodReport(
+    val from: LocalDate,
+    val to: LocalDate,
+    val overall: AdherenceSummary,
+    val trend: List<TrendPoint>,
+    val perRule: List<RuleBreakdown>,
+)
+
+/** Minimal rule projection a report needs: id, title, streak opt-in. */
+data class RuleSummaryRef(val id: String, val title: String, val trackStreak: Boolean)
+
+/**
+ * The primary view: overall adherence for a period, its trend, and a per-rule
+ * breakdown. Failures are present in every figure but never the headline.
+ */
+fun buildReport(
+    settings: Settings,
+    today: LocalDate,
+    from: LocalDate,
+    to: LocalDate,
+    occurrences: List<Occurrence>,
+    rules: List<RuleSummaryRef>,
+): PeriodReport {
+    val inRange = occurrences.filter { Dates.isWithin(it.scheduledDate, from, to) }
+    return PeriodReport(
+        from = from,
+        to = to,
+        overall = summarise(inRange, today, settings),
+        trend = monthlyTrend(inRange, from, to),
+        perRule = rules.mapNotNull { rule ->
+            val slice = inRange.filter { it.ruleId == rule.id }
+            if (slice.isEmpty()) {
+                null
+            } else {
+                RuleBreakdown(
+                    ruleId = rule.id,
+                    title = rule.title,
+                    summary = summarise(slice, today, settings),
+                    streak = if (rule.trackStreak) computeStreak(slice, today) else null,
+                )
+            }
+        },
+    )
+}
