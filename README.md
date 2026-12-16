@@ -11,15 +11,16 @@
 <p align="center">
   <a href="https://github.com/Hmzbo/takalif/actions/workflows/ci.yml"><img src="https://github.com/Hmzbo/takalif/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/Windows-x64-0078D4?logo=windows&logoColor=white" alt="Windows x64">
+  <img src="https://img.shields.io/badge/Android-26%2B-3DDC84?logo=android&logoColor=white" alt="Android 26+">
 </p>
 
 Most habit trackers ask "did you do the thing today?" and give you a streak.
 Most to-do apps ask "what did you plan?" and then forget the answer. Neither one
 can tell you how often you kept a promise you made to yourself in February.
 
-Takalif is a small, self-hosted app for **recurring commitments** — daily,
-weekly, monthly — and the **adherence record** you build up over time.
+Takalif is a small Android app for **recurring commitments** — daily,
+weekly, monthly — and the **adherence record** you build up over time. It runs
+entirely on your phone, offline, with the ledger stored on the device.
 
 ```
 September 2026 · 20 / 30        66.7% adherence
@@ -74,11 +75,12 @@ them to get right, because their data model cannot express it.
   failures.
 - **Evening-friendly.** A day closes at a configurable rollover time (default
   4:00 AM), so a task done at 11 PM is not a failure.
-- **Timezone-correct.** Your timezone is stored server-side, so your phone and
-  your laptop always agree on what "today" is.
+- **Timezone-correct.** The timezone is a device setting (auto-detected on
+  first launch in the Android app), so taps never disagree about "today".
 - **Notes on any day.** A line of context that never touches the figures.
-- **Phone and desktop.** Installable app on Android, tabs on the phone and a
-  sidebar on a wide screen.
+- **Android, fully offline.** The supported going-forward app is a native
+  Android app (Kotlin + Jetpack Compose) that runs entirely on-device — no
+  server, no account, no network needed. See Quick start; it is in progress.
 - **Export your data.** JSON backup and restore, CSV ledger, CalDAV `VTODO`
   schedules — your history outlives this app.
 
@@ -86,7 +88,31 @@ them to get right, because their data model cannot express it.
 
 ## Quick start
 
-### Docker
+### Android app (in progress)
+
+Takalif is becoming a **native Android app that runs entirely on the device** —
+no server, no network, no pairing. The pure domain core (ledger, recurrence
+generator, statistics) has been ported to Kotlin under
+`packages/android/app/src/main/java/app/takalif/core/`; the Compose UI, Room
+database and local notifications are the next phases (see
+`docs/mobile-overhaul-plan.md`). There is no release APK yet — build from
+source with JDK 21 and the Android SDK (API 36):
+
+```bash
+git clone https://github.com/Hmzbo/takalif.git
+cd takalif
+pnpm install
+cd packages/android
+./gradlew test assembleDebug
+```
+
+### Previous release: `v0.1.0` (server era, frozen)
+
+The instructions below describe the frozen `v0.1.0` line — the Docker/PWA/
+Windows-desktop/server release. It remains usable and documented here for
+existing users; it is **not** where new development happens.
+
+#### Docker
 
 ```bash
 git clone https://github.com/Hmzbo/takalif.git
@@ -97,7 +123,7 @@ docker compose up -d --build
 Open <http://localhost:8787>. The ledger lives in a named volume and survives
 image rebuilds; take JSON backups from Settings → Data.
 
-### Desktop app (Windows)
+#### Desktop app (Windows, `v0.1.0` only)
 
 The one-click install — no Docker, no terminal. Download
 `Takalif_0.1.0_x64-setup.exe` from the
@@ -109,7 +135,7 @@ Data move freely between the app, Docker, and source installs. The first
 window can take a few seconds while the bundled server starts; if it ever
 greets you with an error instead, wait a moment and press Retry.
 
-### From source
+#### From source (`v0.1.0` server)
 
 Requires Node 22+ and pnpm.
 
@@ -122,7 +148,7 @@ pnpm --filter @takalif/server start
 The database is a single SQLite file. There is nothing else to configure, and no
 account to create.
 
-### Try it with sample data
+#### Try it with sample data (`v0.1.0`)
 
 ```bash
 pnpm --filter @takalif/server seed
@@ -147,12 +173,12 @@ then open <http://localhost:8788> and import there. Remove it with
 
 ---
 
-## Using it on your phone
+## Using the `v0.1.0` PWA on your phone (previous release)
 
-Open the server's URL in Chrome and choose **Install app** (or **Add to Home
+In the frozen server release, open the server's URL in Chrome and choose **Install app** (or **Add to Home
 screen**). It appears in your app drawer and launches fullscreen with no browser
 chrome. On desktop, Chrome and Edge both offer **Install this site as an app**,
-which adds a Start Menu entry.
+which adds a Start Menu entry. The native Android app replaces this path.
 
 ### Reaching it from your phone on the same network
 
@@ -177,9 +203,10 @@ start with `HOST=0.0.0.0`.
 
 ---
 
-## Configuration
+## Configuration (`v0.1.0` server only)
 
-Everything is optional; the defaults work.
+Everything below applies to the frozen `v0.1.0` server line. The Android app
+needs no server configuration.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -210,9 +237,9 @@ having no accounts.
 
 ---
 
-## Reminders
+## Reminders (`v0.1.0` server)
 
-Set a reminder time on any task and the server notifies you on days it is due.
+In the frozen server release, set a reminder time on any task and the server notifies you on days it is due.
 The check runs once a minute, server-side, so it works whether or not any
 client is open. Each occurrence is reminded at most once.
 
@@ -256,10 +283,11 @@ Streaks, when enabled for a task: `done` extends the run, `missed` breaks it,
 
 **In transition (Dec 2026).** The server/PWA/desktop line is frozen at `v0.1.0`
 and remains usable as documented below. An Android-native, fully-offline
-overhaul is in progress on the `feat/android/native` branch: the ledger,
-generator and statistics move onto the device, the HTTP server, LAN pairing,
-TLS and Docker packaging are being removed, and reminders become local
-notifications. Track progress via the open PRs.
+overhaul is in progress (`feat/android/native` landed the scaffold + core
+dates port in #49; `feat/android/native-core` carries the rest of the core
+port): the ledger, generator and statistics move onto the device, the HTTP
+server, LAN pairing, TLS and Docker packaging are being removed, and reminders
+become local notifications. Track progress via the open PRs.
 
 Shipped to date: the domain core (ledger, generator, statistics), the HTTP API
 with SQLite persistence, the PWA (today, calendar, tasks, stats, settings),
@@ -267,8 +295,10 @@ server-side reminders (web push with ntfy fallback), export/backup (JSON
 restore, CSV ledger, VTODO schedules), Docker packaging, a Windows desktop
 app (Tauri shell + bundled server), and LAN pairing auth.
 
-Still ahead: the QR pairing screen, the Android companion, releases and
-versioning, multi-arch images, and wider platform testing.
+Still ahead in the overhaul: the Room database, the Compose UI screens,
+local Android notifications, backup/export via the system file picker, and a
+signed release APK. The `v0.1.0` line additionally still awaits wider platform
+testing.
 
 Built as a personal tool first, released openly in the hope it is useful to
 someone else.
