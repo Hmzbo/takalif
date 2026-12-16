@@ -172,11 +172,13 @@ export const expandRRule: RRuleExpander = ({ rrule, dtstart, from, to, calendar 
   }
 
   let rule: InstanceType<RRuleCtor>;
+  let exdates: Set<string>;
   try {
     // The CALENDAR qualifier is our own extension and not an RRULE part, so it
     // must come off before parsing — including for a Hijri rule that happens
     // to use only calendar-insensitive anchors like BYDAY.
-    const { rule: withoutExdates } = splitExDates(rrule.trim());
+    const { rule: withoutExdates, exdates: parsedExdates } = splitExDates(rrule.trim());
+    exdates = new Set(parsedExdates);
     const { rule: withoutCalendar } = parseCalendarQualifier(withoutExdates);
     const options = RRule.parseString(withoutCalendar);
     // Constructing forces semantic validation (bad BYDAY, COUNT<=0, etc.).
@@ -192,7 +194,7 @@ export const expandRRule: RRuleExpander = ({ rrule, dtstart, from, to, calendar 
     throw new InvalidRRuleError(rrule, error);
   }
 
-  return dates.map(formatDate);
+  return dates.map(formatDate).filter((d) => !exdates.has(d));
 };
 
 /**
@@ -215,9 +217,28 @@ function expandHijri({
   to: LocalDate;
   calendar: CalendarKind;
 }): LocalDate[] {
-  const { rule: clean, exdates: ruleExdates } = splitExDates(rrule.trim());
-  const { rule: withoutCalendar } = parseCalendarQualifier(clean);
-  const options = RRule.parseString(withoutCalendar);
+  let withoutCalendar: string;
+  let ruleExdates: string[];
+  let interval = 1;
+  try {
+    const { rule: clean, exdates } = splitExDates(rrule.trim());
+    ruleExdates = exdates;
+    withoutCalendar = parseCalendarQualifier(clean).rule;
+    const options = RRule.parseString(withoutCalendar);
+    // Constructing forces the same semantic validation as the Gregorian path,
+    // so a malformed Hijri rule throws InvalidRRuleError instead of crashing
+    // the generator.
+    new RRule({ ...options, dtstart: parseDate(dtstart) });
+    if (options.interval !== undefined && options.interval > 1) {
+      interval = options.interval;
+    }
+  } catch (error) {
+    throw new InvalidRRuleError(rrule, error);
+  }
+
+  // Nothing occurs before dtstart, matching RFC 5545 and the Gregorian path.
+  const effectiveFrom = from >= dtstart ? from : dtstart;
+  if (effectiveFrom > to) return [];
 
   const monthdays = parseMonthDays(withoutCalendar);
   const bySetPos = parseBySetPos(withoutCalendar);
@@ -229,11 +250,14 @@ function expandHijri({
   // Walk Hijri months that overlap the window. The walk starts from the month
   // the window opens in, so a window beginning mid-month still covers that
   // month's earlier days.
-  const start = toHijri(from, calendar);
+  const anchorHijri = toHijri(dtstart, calendar);
+  const start = toHijri(effectiveFrom, calendar);
   const cursor = { year: start.year, month: start.month };
-  const limit = 24; // 24 months comfortably exceeds any lookahead
+  const limit = 260; // ~21 Hijri years, comfortably above MAX_WINDOW_DAYS (3660d)
 
   for (let i = 0; i < limit; i++) {
+    const monthsSinceAnchor =
+      (cursor.year - anchorHijri.year) * 12 + (cursor.month - anchorHijri.month);
     const length = hijriMonthLength(cursor.year, cursor.month, calendar);
     if (length === 0) break;
 
@@ -243,7 +267,11 @@ function expandHijri({
     if (firstG === null || lastG === null) break;
 
     if (firstG > to) break; // walked past the window
-    if (lastG >= from) {
+    if (
+      lastG >= effectiveFrom &&
+      monthsSinceAnchor >= 0 &&
+      monthsSinceAnchor % interval === 0
+    ) {
       if (bySetPos !== null && byDays.length > 0) {
         // "Last Friday of the Hijri month" — collect the month's dates that
         // match a weekday, then index from either end.
@@ -255,7 +283,12 @@ function expandHijri({
         }
         const index = bySetPos > 0 ? bySetPos - 1 : matching.length + bySetPos;
         const chosen = matching[index];
-        if (chosen !== undefined && chosen >= from && chosen <= to && !excluded.has(chosen)) {
+        if (
+          chosen !== undefined &&
+          chosen >= effectiveFrom &&
+          chosen <= to &&
+          !excluded.has(chosen)
+        ) {
           out.push(chosen);
         }
       } else {
@@ -264,7 +297,7 @@ function expandHijri({
           if (day > length) continue; // skip, never clamp
           const g = toGregorian({ ...cursor, day }, calendar);
           if (g === null) continue;
-          if (g < from || g > to) continue;
+          if (g < effectiveFrom || g > to) continue;
           if (excluded.has(g)) continue;
           out.push(g);
         }

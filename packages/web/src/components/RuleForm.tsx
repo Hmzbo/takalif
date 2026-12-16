@@ -104,12 +104,13 @@ export function RuleForm({
         .editPreview(rule.id, {
           rrule: value.rrule,
           dtstartDate: value.dtstartDate,
+          calendar: value.calendar,
           effectiveFrom: value.effectiveFrom,
         })
         .then(setPreview, () => setPreview(null));
     }, 400);
     return () => clearTimeout(timer);
-  }, [rule, value.rrule, value.dtstartDate, value.effectiveFrom]);
+  }, [rule, value.rrule, value.dtstartDate, value.calendar, value.effectiveFrom]);
 
   const previewText = useMemo(() => {
     try {

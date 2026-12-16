@@ -820,4 +820,41 @@ describe('multi-calendar rules', () => {
       h.cleanup();
     }
   });
+
+  it('keeps prior versions intact during edit-preview with a future effectiveFrom, and validates PATCH title', async () => {
+    const NOW = new Date('2026-10-03T12:00:00Z');
+    const h = harness(() => new Date(NOW));
+
+    try {
+      const rule = await h.makeRule({
+        title: 'Daily Walk',
+        rrule: 'FREQ=DAILY',
+        dtstartDate: '2026-10-01',
+        createdDate: '2026-10-01',
+      });
+      await h.get('/api/day');
+
+      // Loosening from 2026-10-10 onwards must NOT report 2026-10-03..09 as
+      // neutralised or withdrawn, because v1 still governs those dates.
+      const preview = await h.get(
+        `/api/rules/${rule.id}/edit-preview?rrule=FREQ%3DMONTHLY%3BBYMONTHDAY%3D15&effectiveFrom=2026-10-10`,
+      );
+      expect(preview.statusCode).toBe(200);
+      const body = preview.json() as {
+        added: string[];
+        withdrawn: { scheduledDate: string }[];
+        neutralised: { scheduledDate: string }[];
+      };
+      expect(body.neutralised).toEqual([]);
+      expect(body.withdrawn.every((o) => o.scheduledDate >= '2026-10-10')).toBe(true);
+
+      // Empty or oversized title on PATCH is rejected with 400.
+      const emptyTitle = await h.patch(`/api/rules/${rule.id}`, { title: '   ' });
+      expect(emptyTitle.statusCode).toBe(400);
+      const hugeTitle = await h.patch(`/api/rules/${rule.id}`, { title: 'x'.repeat(501) });
+      expect(hugeTitle.statusCode).toBe(400);
+    } finally {
+      h.cleanup();
+    }
+  });
 });
