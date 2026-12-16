@@ -60,8 +60,8 @@ dependencies {
     implementation "androidx.room:room-ktx:2.6.1"
     ksp "androidx.room:room-compiler:2.6.1"
 
-    // RRULE (ical4j) — mature Java library; our Hijri month-walking stays custom
-    implementation "org.mnode.ical4j:ical4j:4.0.7"
+    // RRULE expansion is implemented in app.takalif.core.Rrule (single seam,
+    // zero dependencies) — see that file's header for the supported subset.
 
     // Notifications
     implementation "androidx.work:work-runtime-ktx:2.10.0"
