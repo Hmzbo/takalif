@@ -197,6 +197,17 @@ The server is single-user by design: no accounts, no user table. If you expose i
 beyond your own machine, put it behind a reverse proxy that handles
 authentication.
 
+**"Authentication required" on first visit.** The server binds to all interfaces
+in Docker, but the bearer-token check keys on the *request's source IP*:
+loopback (127.0.0.1 / ::1) is open; anything else — including opening
+`http://<hostname>:8787` or `http://<lan-ip>:8787` from the host machine
+itself — is treated as a remote caller and needs the token printed in the
+container logs (`docker logs takalif` → "LAN API auth on; pairing token: …").
+Two easy fixes: open `http://localhost:8787` on the host machine, or set
+`TAKALIF_TOKEN` to a value you choose in `docker-compose.yml`. The token is
+never required for loopback access, which is why the docs describe the app as
+having no accounts.
+
 ---
 
 ## Reminders
@@ -243,11 +254,18 @@ Streaks, when enabled for a task: `done` extends the run, `missed` breaks it,
 
 ## Project status
 
-Usable and in active development. Shipped: the domain core (ledger, generator,
-statistics), the HTTP API with SQLite persistence, the PWA (today, calendar,
-tasks, stats, settings), server-side reminders (web push with ntfy fallback),
-export/backup (JSON restore, CSV ledger, VTODO schedules), Docker packaging,
-a Windows desktop app (Tauri shell + bundled server), and LAN pairing auth.
+**In transition (Dec 2026).** The server/PWA/desktop line is frozen at `v0.1.0`
+and remains usable as documented below. An Android-native, fully-offline
+overhaul is in progress on the `feat/android/native` branch: the ledger,
+generator and statistics move onto the device, the HTTP server, LAN pairing,
+TLS and Docker packaging are being removed, and reminders become local
+notifications. Track progress via the open PRs.
+
+Shipped to date: the domain core (ledger, generator, statistics), the HTTP API
+with SQLite persistence, the PWA (today, calendar, tasks, stats, settings),
+server-side reminders (web push with ntfy fallback), export/backup (JSON
+restore, CSV ledger, VTODO schedules), Docker packaging, a Windows desktop
+app (Tauri shell + bundled server), and LAN pairing auth.
 
 Still ahead: the QR pairing screen, the Android companion, releases and
 versioning, multi-arch images, and wider platform testing.
