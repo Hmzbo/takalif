@@ -112,7 +112,7 @@ fun TodayScreen(
                     fontWeight = FontWeight.Bold,
                 )
                 val sub = listOfNotNull(
-                    if (isToday) formatDateLong(viewing) else formatDateLong(viewing),
+                    formatDateLong(viewing),
                     hijriSubLabel(viewing, settings),
                 ).distinct()
                 Text(
