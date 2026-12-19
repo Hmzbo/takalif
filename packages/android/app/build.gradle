@@ -38,6 +38,16 @@ android {
     kotlinOptions {
         jvmTarget = '21'
     }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -66,10 +76,11 @@ dependencies {
     // Notifications
     implementation "androidx.work:work-runtime-ktx:2.10.0"
 
-    // Unit tests (pure core logic, no Android)
+    // Unit tests (pure core logic, no Android; Robolectric for Room)
     testImplementation "junit:junit:4.13.2"
     testImplementation "org.robolectric:robolectric:4.14.1"
     testImplementation "com.google.truth:truth:1.4.4"
+    testImplementation "androidx.test:core:1.6.1"
 
     // Instrumented
     androidTestImplementation "androidx.test.ext:junit:1.2.1"

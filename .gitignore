@@ -5,7 +5,10 @@ coverage/
 *.tsbuildinfo
 .env
 .env.local
-data/
+# Server-era local database dirs (anchored: a bare `data/` also ignored the
+# Kotlin source package app/takalif/data under packages/android).
+/data/
+packages/server/data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
