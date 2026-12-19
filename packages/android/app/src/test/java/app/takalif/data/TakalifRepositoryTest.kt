@@ -464,4 +464,50 @@ class TakalifRepositoryTest {
         // And the configured timezone is used, not the host's.
         assertEquals("2026-10-01", Timezones.todayInTimeZone("Europe/Warsaw", Instant.parse("2026-09-30T23:30:00Z")))
     }
+
+    @Test
+    fun ensureFirstLaunchSettingsDetectsTimezoneOnceAndKeepsLaterChoice() = runBlocking {
+        val first = repo.ensureFirstLaunchSettings("Europe/Warsaw")
+        assertEquals("Europe/Warsaw", first.timezone)
+        assertEquals("Europe/Warsaw", repo.settings().timezone)
+
+        // A manual change afterwards survives a subsequent launch.
+        repo.updateSettings(repo.settings().copy(timezone = "Asia/Tokyo"))
+        val next = repo.ensureFirstLaunchSettings("Europe/Warsaw")
+        assertEquals("Asia/Tokyo", next.timezone)
+
+        // A junk device zone falls back to UTC instead of failing launch.
+        val freshDb = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext<Context>(),
+            TakalifDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        try {
+            val freshRepo = TakalifRepository(freshDb, clock = { now })
+            assertEquals("UTC", freshRepo.ensureFirstLaunchSettings("Not/AZone").timezone)
+        } finally {
+            freshDb.close()
+        }
+    }
+
+    @Test
+    fun daySnapshotReturnsMaterialisedDayRulesAndPrompt() = runBlocking {
+        val rule = createDaily()
+        val snap = repo.day("2026-09-30")
+        assertEquals("2026-09-30", snap.date)
+        assertEquals("2026-09-30", snap.today)
+        assertEquals(1, snap.occurrences.size)
+        assertEquals("Workout", snap.rules[rule.id]?.title)
+        assertNull(snap.recoveryPrompt)
+        assertTrue(snap.failedRules.isEmpty())
+
+        // Omitted date defaults to today; an invalid date is rejected.
+        assertEquals("2026-09-30", repo.day().date)
+        var threw = false
+        try {
+            repo.day("not-a-date")
+        } catch (e: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue(threw)
+    }
 }

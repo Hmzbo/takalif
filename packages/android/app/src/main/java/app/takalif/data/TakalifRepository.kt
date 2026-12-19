@@ -3,6 +3,8 @@ package app.takalif.data
 import androidx.room.withTransaction
 import app.takalif.core.CalendarKind
 import app.takalif.core.DEFAULT_SETTINGS
+import app.takalif.core.FailedRule
+import app.takalif.core.RecoveryPrompt
 import app.takalif.core.Dates
 import app.takalif.core.GeneratorInput
 import app.takalif.core.GeneratorPlan
@@ -99,6 +101,16 @@ data class DueReminder(
     val reminderTime: String,
 )
 
+/** Everything the Today screen needs for one day, after materialising. */
+data class DaySnapshot(
+    val date: String,
+    val today: String,
+    val occurrences: List<Occurrence>,
+    val rules: Map<String, Rule>,
+    val recoveryPrompt: RecoveryPrompt?,
+    val failedRules: List<FailedRule>,
+)
+
 /**
  * Has this occurrence's day already closed?
  * The occurrence for date D stays open until D+1 at the rollover time in the
@@ -132,6 +144,21 @@ class TakalifRepository(
     suspend fun settings(): Settings =
         settingsDao.get()?.toDomain() ?: DEFAULT_SETTINGS
 
+    /**
+     * First-launch timezone detection: when no settings row exists yet, store
+     * the device's IANA zone as the default (decision 2026-12-07: auto-detect
+     * on launch) and return it. Subsequent launches leave the stored value
+     * alone so a manual choice survives.
+     */
+    suspend fun ensureFirstLaunchSettings(defaultTimeZone: String): Settings {
+        settingsDao.get()?.let { return it.toDomain() }
+        val zone = runCatching { java.time.ZoneId.of(defaultTimeZone).id }
+            .getOrDefault(DEFAULT_SETTINGS.timezone)
+        val defaults = DEFAULT_SETTINGS.copy(timezone = zone)
+        settingsDao.upsert(defaults.toEntity())
+        return defaults
+    }
+
     suspend fun today(): String = safeToday(settings(), clock())
 
     suspend fun rules(includeArchived: Boolean = false): List<Rule> =
@@ -156,6 +183,26 @@ class TakalifRepository(
         materialize()
         val target = date ?: today()
         return occurrenceDao.onDate(target).map { it.toDomain() }
+    }
+
+    /**
+     * The Today screen's snapshot: materialises first, then returns the
+     * requested day (or today), its occurrences, the rule metadata the UI
+     * needs for titles, and any recovery prompt / failed rules from the plan.
+     */
+    suspend fun day(date: String? = null): DaySnapshot {
+        val plan = materialize()
+        val target = date ?: plan.today
+        require(Dates.isValidDate(target)) { "date must be YYYY-MM-DD" }
+        val rules = ruleDao.allIncludingArchived().associate { it.id to it.toDomain() }
+        return DaySnapshot(
+            date = target,
+            today = plan.today,
+            occurrences = occurrenceDao.onDate(target).map { it.toDomain() },
+            rules = rules,
+            recoveryPrompt = plan.recoveryPrompt,
+            failedRules = plan.failedRules,
+        )
     }
 
     suspend fun skipPeriods(): List<SkipPeriod> = skipPeriodDao.all().map { it.toDomain() }
