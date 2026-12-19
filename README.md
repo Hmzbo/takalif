@@ -92,9 +92,9 @@ them to get right, because their data model cannot express it.
 
 Takalif is becoming a **native Android app that runs entirely on the device** —
 no server, no network, no pairing. The pure domain core (ledger, recurrence
-generator, statistics), the Room database and the Jetpack Compose UI (Today,
-Calendar, Tasks, Stats, Settings) are now in place under `packages/android/`;
-local notifications and backup/export are the next phases (see
+generator, statistics), the Room database, the Jetpack Compose UI (Today,
+Calendar, Tasks, Stats, Settings) and local reminders are now in place under
+`packages/android/`; backup/export is the next phase (see
 `docs/mobile-overhaul-plan.md`). There is no release APK yet — build from
 source with JDK 21 and the Android SDK (API 36):
 
@@ -295,10 +295,9 @@ server-side reminders (web push with ntfy fallback), export/backup (JSON
 restore, CSV ledger, VTODO schedules), Docker packaging, a Windows desktop
 app (Tauri shell + bundled server), and LAN pairing auth.
 
-Still ahead in the overhaul: local Android notifications, backup/export via
-the system file picker, removing the frozen TypeScript line, and a signed
-release APK. The `v0.1.0` line additionally still awaits wider platform
-testing.
+Still ahead in the overhaul: backup/export via the system file picker,
+removing the frozen TypeScript line, and a signed release APK. The `v0.1.0`
+line additionally still awaits wider platform testing.
 
 Built as a personal tool first, released openly in the hope it is useful to
 someone else.

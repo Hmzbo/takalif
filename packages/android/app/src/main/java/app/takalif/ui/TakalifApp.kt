@@ -26,7 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import app.takalif.data.TakalifRepository
+import app.takalif.notifications.ReminderScheduler
 import java.time.ZoneId
 
 enum class Tab(val label: String, val icon: ImageVector) {
@@ -41,12 +43,18 @@ enum class Tab(val label: String, val icon: ImageVector) {
  * The whole app: five bottom tabs over the on-device repository. No server,
  * no connection gate. On first launch the device's timezone is stored as the
  * default setting before any screen loads.
+ *
+ * Local reminder alarms are refreshed on start and after every mutation, and a
+ * notification tap (`initialDate`) opens Today on that occurrence's day.
  */
 @Composable
 fun TakalifApp(
     repo: TakalifRepository,
     deviceTimeZone: String = ZoneId.systemDefault().id,
+    initialDate: String? = null,
+    onDateConsumed: () -> Unit = {},
 ) {
+    val context = LocalContext.current.applicationContext
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         repo.ensureFirstLaunchSettings(deviceTimeZone)
@@ -64,6 +72,21 @@ fun TakalifApp(
     // The day Today shows; null means follow today. Calendar sets it when
     // tapping a day, and Today pages from there.
     var todayDate by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // A reminder notification tap deep-links to that occurrence's day.
+    LaunchedEffect(initialDate) {
+        if (initialDate != null) {
+            todayDate = initialDate
+            tab = Tab.TODAY
+            onDateConsumed()
+        }
+    }
+
+    // Reschedule local reminders on start and after any mutation (rule edits,
+    // archive, settings timezone/rollover changes all alter the alarm set).
+    LaunchedEffect(refreshToken) {
+        runCatching { ReminderScheduler.refresh(context, repo) }
+    }
 
     val onMutated = { refreshToken += 1 }
 
