@@ -1,5 +1,11 @@
 package app.takalif.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,13 +37,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import app.takalif.core.CalendarKind
 import app.takalif.core.Settings
 import app.takalif.core.SkipPeriod
 import app.takalif.data.TakalifRepository
+import app.takalif.notifications.ReminderNotifications
 import kotlinx.coroutines.launch
 
 /**
@@ -72,6 +81,13 @@ fun SettingsScreen(
     var skipMessage by remember { mutableStateOf<String?>(null) }
     var skipError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf<SkipPeriod?>(null) }
+
+    val context = LocalContext.current
+    var notificationsEnabled by remember { mutableStateOf(ReminderNotifications.enabled(context)) }
+    var notifyMessage by remember { mutableStateOf<String?>(null) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { notificationsEnabled = ReminderNotifications.enabled(context) }
 
     val scope = rememberCoroutineScope()
 
@@ -200,6 +216,64 @@ fun SettingsScreen(
             enabled = !saving,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (saving) "Saving…" else "Save settings") }
+
+        Spacer(Modifier.height(8.dp))
+
+        // ---- Reminders -----------------------------------------------------
+        Text("Reminders", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Reminders are local to this device — no server, no account. When a task has a " +
+                "reminder time, Android notifies you on days it is due.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            if (notificationsEnabled) {
+                "Notifications are enabled."
+            } else {
+                "Notifications are off — reminders cannot be shown until you allow them."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (notificationsEnabled) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.error
+            },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!notificationsEnabled) {
+                Button(onClick = {
+                    val needsRuntime = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    if (needsRuntime) {
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        runCatching { context.startActivity(intent) }
+                    }
+                }) { Text("Enable notifications") }
+            }
+            OutlinedButton(onClick = {
+                val shown = ReminderNotifications.showTest(context)
+                notificationsEnabled = ReminderNotifications.enabled(context)
+                notifyMessage = if (shown) {
+                    "Test notification sent."
+                } else {
+                    "Allow notifications first."
+                }
+            }) { Text("Send test") }
+        }
+        notifyMessage?.let { text ->
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         Spacer(Modifier.height(8.dp))
 
