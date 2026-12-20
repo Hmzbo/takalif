@@ -25,8 +25,8 @@ import java.time.Instant
 
 /**
  * Integration tests against an in-memory Room SQLite database under
- * Robolectric — the Android counterpart of the server's repo integration
- * tests. Fixed clock: midday 2026-09-30 UTC, same as the TS golden suite.
+ * Robolectric — the counterpart of the v0.1.0 server's repo integration
+ * tests. Fixed clock: midday 2026-09-30 UTC, same as the golden suite.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

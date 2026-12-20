@@ -7,8 +7,8 @@ Detailed, behaviour-level descriptions. For the reasoning behind each, see the
 
 ## 1. Scheduling
 
-In the client, rules are called **Recurring tasks** — one list header, `task`
-per item. Time away is never a task. The domain names below stay as code.
+In the app, rules are called **Recurring tasks** — one list header, `task` per
+item. Time away is never a task. The domain names below stay as code.
 
 ### Creating a rule
 
@@ -56,14 +56,11 @@ Editing opens a new *version* with an `effective_from` date. Settled occurrences
 keep pointing at the version that produced them, so history is never
 reinterpreted.
 
-**Edit preview.** Before applying, the client can ask what a change would do:
-
-```
-GET /api/rules/:id/edit-preview?rrule=FREQ=WEEKLY;BYDAY=MO&effectiveFrom=2026-10-01
-```
-
-returns the pending occurrences that the new schedule would add or withdraw, so
-the user can see the effect before it happens.
+**Edit preview.** Before applying, the repository can compute what a change would
+do from a given `effectiveFrom` date (`TakalifRepository.previewRuleEdit`): the
+pending dates the new schedule would add, the pending occurrences it would
+withdraw, and the pending rows it would neutralise (a later edit writes to a new
+version; history is never rewritten).
 
 ### Archiving
 
@@ -167,49 +164,56 @@ Full formulas and worked examples: [statistics.md](statistics.md).
 
 ### Recovery prompt
 
-Return after a long absence and the app asks, rather than silently recording a
-wall of failures:
+Return after a long absence and the app reports the gap rather than hiding it.
+The occurrences are already recorded as `missed`; one action can excuse the whole
+span as time away:
 
 ```
-21 unlogged occurrences · 1 Aug – 21 Aug
+21 unlogged occurrences from 1 Aug to 21 Aug, recorded as missed.
 
-  [ Mark all missed ]  [ I'm away, skip these ]  [ Review individually ]
+  [ We were away — excuse all ]  [ Dismiss ]
 ```
+
+Dismissing leaves the gap recorded as missed, and any individual day can still be
+reviewed on Today.
 
 ---
 
 ## 6. Reminders
 
-- Scheduled server-side, so they fire whether or not the client is open.
-- Per-rule reminder time. Only today's pending occurrences qualify, and each
-  is reminded at most once.
-- Delivered by Web Push to installed PWAs (needs `VAPID_*` env vars).
-- ntfy fallback: set a topic and reminders arrive there too, with no account
-  and no per-device setup.
-- Email remains a listed destination for a later fallback.
+- Scheduled on-device with Android alarms (`AlarmManager`), so they fire whether
+  or not the app is open, and survive reboot (a boot receiver reschedules them).
+- Per-rule reminder time. Pending occurrences whose reminder instant is still
+  ahead qualify, and each is reminded at most once — `reminded_at` is recorded
+  only when a notification was actually shown.
+- Exact alarms where exact-alarm access is granted (`setExactAndAllowWhileIdle`);
+  without it the scheduler degrades to an inexact allow-while-idle alarm rather
+  than failing.
+- Notification permission is requested from Settings → Reminders, which also has
+  **Send test**. Tapping a notification opens Today on that occurrence's date.
+- Alarms are refreshed on app start, after every mutation (rule edit, archive,
+  settings change), and on boot. Archived rules and terminal rows produce no
+  alarm.
+- No web push, no VAPID, no server tick, no ntfy delivery today; email remains a
+  listed future fallback. ntfy settings fields stay in the backup format for
+  compatibility.
 
 ---
 
 ## 7. Data you can take with you
 
-- **JSON** — complete backup and restore.
-- **CSV** — the occurrence ledger, for spreadsheets or analysis.
+- **JSON** — complete backup and restore, including settings. Restore validates
+  the file before touching a row, asks for confirmation because it replaces
+  everything on the device, resets per-device `reminded_at`, and materialises the
+  current window from the restored rules. Backups keep the `v0.1.0` field names,
+  so they move between the frozen server line and the app.
+- **CSV** — the occurrence ledger, for spreadsheets or analysis, with RFC 4180
+  quoting and formula-injection neutralisation.
 - **CalDAV `VTODO`** — schedules with their `RRULE`, so another tool can pick up
   where this one leaves off.
 
+All three go through Android's Storage Access Framework from Settings → Backup &
+export: the user picks the file and destination, including their own cloud
+drive, and the app needs no storage permission.
+
 The schema is documented, so the data is never hostage to the application.
-
----
-
-## 8. Pairing a companion device
-
-Settings → Pair a device shows a QR code for the companion app to scan: the
-server's address plus its secret code. The screen only exists on the server
-machine itself — opened from a phone, it says so instead. On machines with
-several addresses, a picker chooses which network the code points at. Address
-and code are also shown as text for manual entry. A wrongly-shared code dies
-on demand with Make a new code; previously issued codes stop working at once.
-
-The Android companion spends the code: first launch shows a Connect screen
-that accepts a pasted payload or a manual address + secret, then behaves as
-the full app against the home server.

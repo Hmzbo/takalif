@@ -3,7 +3,7 @@ package app.takalif.core
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Ported from `packages/web/test/rrulePresets.test.ts`. */
+/** Ported from the v0.1.0 web client's RRULE preset tests. */
 class RruleTextTest {
 
     @Test fun buildsDaily() {

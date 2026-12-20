@@ -31,13 +31,13 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * The on-device repository — Kotlin port of `packages/server/src/repo.ts`
- * plus the route-level `sync()` behaviour (every ledger operation runs the
- * generator first) and the route-level validation (app.ts).
+ * The on-device repository. Combines the persisted-state logic of the former
+ * server's repository with its per-request materialisation and input
+ * validation, since there is no network boundary anymore.
  *
- * The server's "one writer, one SQLite file" becomes "one device, one SQLite
- * file": there is no network, no auth, no pairing. All SQL stays in the DAOs;
- * this class owns transactions, domain mapping and the invariants:
+ * One device, one SQLite file: there is no network, no auth, no pairing. All
+ * SQL stays in the DAOs; this class owns transactions, domain mapping and the
+ * invariants:
  *  - terminal occurrences are frozen (SQL `status = 'pending'` guards)
  *  - nothing exists before `rules.createdDate`
  *  - schedule edits open a new version, never rewrite old ones
@@ -231,13 +231,13 @@ class TakalifRepository(
     )
 
     /**
-     * Replace the entire dataset with a validated backup, atomically. Mirrors
-     * `restoreBackup` in repo.ts: validation runs in `parseBackupDocument`
-     * before this call, and the delete + insert runs in one transaction, so a
-     * failure leaves the previous dataset intact. Restore is an explicit user
-     * action, which is why it may write terminal rows the generator never
-     * would. Reminder bookkeeping is reset: it records that *this* device
-     * already showed a notification, not ledger state.
+     * Replace the entire dataset with a validated backup, atomically.
+     * Validation runs in `parseBackupDocument` before this call, and the
+     * delete + insert runs in one transaction, so a failure leaves the
+     * previous dataset intact. Restore is an explicit user action, which is
+     * why it may write terminal rows the generator never would. Reminder
+     * bookkeeping is reset: it records that *this* device already showed a
+     * notification, not ledger state.
      */
     suspend fun restoreBackup(doc: BackupDocument): RestoreCounts {
         val ts = clock().toString()
@@ -309,10 +309,9 @@ class TakalifRepository(
     // ---------------------------------------------------------------------
 
     /**
-     * Run the generator and persist its plan in a single transaction.
-     * Mirrors `materialize` in repo.ts: the plan is computed from committed
-     * state and applied atomically, so a reader never observes a half-
-     * materialised window.
+     * Run the generator and persist its plan in a single transaction. The
+     * plan is computed from committed state and applied atomically, so a
+     * reader never observes a half-materialised window.
      */
     suspend fun materialize(): GeneratorPlan = db.withTransaction {
         val now = clock()
@@ -382,9 +381,8 @@ class TakalifRepository(
 
     /**
      * Persist settings after sanitising + validating them. Window bounds are
-     * clamped (safeWindowDays) as the server's `sanitiseSettings` did; bad
-     * timezone / rollover / calendar values are rejected loudly because this
-     * is the UI's own input, not an HTTP body.
+     * clamped (safeWindowDays); bad timezone / rollover / calendar values are
+     * rejected loudly because this is the UI's own input, not untrusted data.
      */
     suspend fun updateSettings(next: Settings): Settings {
         validateSettings(next)
@@ -759,7 +757,7 @@ class TakalifRepository(
     }
 
     // ---------------------------------------------------------------------
-    // Validation helpers (mirror app.ts)
+    // Validation helpers
     // ---------------------------------------------------------------------
 
     private fun requireTitle(raw: String): String {

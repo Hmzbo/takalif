@@ -4,10 +4,10 @@ import org.junit.Test
 import org.junit.Assert.*
 
 /**
- * Ported golden recurrence cases from `packages/core/test/generator.test.ts`
- * plus the calendar-sensitive cases, run directly against the expander.
- * These expectations were produced by rrule.js; the Kotlin expander must
- * reproduce them exactly.
+ * Ported golden recurrence cases from the TypeScript core test suite
+ * (tag `v0.1.0`) plus the calendar-sensitive cases, run directly against the
+ * expander. These expectations were produced by rrule.js; the Kotlin expander
+ * must reproduce them exactly.
  */
 class RruleTest {
 

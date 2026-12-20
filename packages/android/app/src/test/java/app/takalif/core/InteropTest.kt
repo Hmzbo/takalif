@@ -11,7 +11,7 @@ import java.time.Instant
 
 /**
  * Golden tests for backup / CSV / VTODO interop, ported table-for-table from
- * `packages/core/test/interop.test.ts`. Robolectric supplies a real
+ * the TypeScript core test suite (tag `v0.1.0`). Robolectric supplies a real
  * `org.json` implementation; the production code itself is pure.
  */
 @RunWith(RobolectricTestRunner::class)

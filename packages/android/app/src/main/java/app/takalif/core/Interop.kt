@@ -8,8 +8,8 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * Backup, CSV ledger and CalDAV export — Kotlin port of
- * `packages/core/src/interop.ts`.
+ * Backup, CSV ledger and CalDAV export. Ported from the TypeScript core
+ * frozen at tag `v0.1.0`.
  *
  * The JSON envelope keeps the exact field names of the v0.1.0 server line, so
  * a backup taken on either side restores on the other. Validation always runs

@@ -26,8 +26,8 @@ import java.time.Instant
 
 /**
  * Integration tests for backup export and restore against in-memory Room —
- * the Android counterpart of the server's restore tests. Fixed clock: midday
- * 2026-09-30 UTC, same as the TS golden suite.
+ * the counterpart of the v0.1.0 server's restore tests. Fixed clock: midday
+ * 2026-09-30 UTC, same as the golden suite.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

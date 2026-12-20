@@ -22,6 +22,10 @@ Two distinct objects:
 The check-off is trivial. The product is the expected-vs-actual ledger and the
 statistics over it.
 
+The app is a **single, native Android app** (Kotlin + Jetpack Compose, Room on
+device): fully offline, one writer, one SQLite file, no server, no accounts, no
+network permission. It is the whole product. See `docs/adr/0020-edge-only-android-app.md`.
+
 **Scope boundaries are deliberate.** This is not a calendar, not a to-do app,
 and not a quota-based habit tracker. See `docs/adr/` for the full rationale.
 
@@ -31,58 +35,72 @@ and not a quota-based habit tracker. See `docs/adr/` for the full rationale.
 
 ```
 packages/
-  core/     Pure domain. No I/O, no framework, no database.
-            - dates.ts       calendar-date arithmetic, timezone helpers
-            - rrule.ts       the ONLY file that imports an RRULE library
-            - types.ts       domain types and the status model
-            - generator.ts   the occurrence planner
-            - applyPlan.ts   pure plan application, used by tests
-            - stats.ts       adherence, streaks, trends, reports
-  server/   Fastify + SQLite. HTTP API and persistence.
-            - db.ts          connection + schema bootstrap
-            - repo.ts        all SQL lives here
-            - app.ts         routes
-  web/      PWA client (React + Vite)
+  android/            The app. Open this directory in Android Studio.
+    app/src/main/java/app/takalif/
+      core/           Pure domain. No I/O, no Android framework, no database.
+        Dates.kt           civil-date arithmetic over java.time.LocalDate
+        Timezones.kt       wall-clock <-> instant helpers in a named zone
+        Calendars.kt       Gregorian/Hijri conversion (pure arithmetic + table)
+        UmmAlQuraData.kt   embedded Umm al-Qura month-length table
+        Rrule.kt           the ONLY file that knows RRULE syntax
+        Types.kt           domain types and the status model
+        Generator.kt       the occurrence planner
+        ApplyPlan.kt       pure plan application, used by tests
+        Stats.kt           adherence, streaks, trends, reports
+        Interop.kt         backup validation, CSV ledger, VTODO schedules
+        RruleText.kt       presets and RRULE text for the task form
+      data/           Room entities, DAOs, database bootstrap, repository.
+        Entities.kt / Daos.kt / TakalifDatabase.kt
+        TakalifRepository.kt   transactions, domain mapping, invariants
+      notifications/  Local reminders (AlarmManager + receivers).
+      ui/             Jetpack Compose screens and display helpers.
+    app/src/test/       Pure JVM + Robolectric unit tests.
+    app/src/testDebug/  Compose UI tests (ui-test-manifest is debug-only).
+    app/schemas/        Exported Room schema (keep in sync with migrations).
 docs/
-  adr/      Architecture decision records
+  adr/                  Architecture decision records.
 ```
 
-`packages/core` is pure **by design**. This is what makes the generator and the
-statistics exhaustively testable without a database, and it is the most
+`app.takalif.core` is pure **by design**. This is what makes the generator and
+the statistics exhaustively testable without a database, and it is the most
 important structural constraint in the repository.
+
+The frozen TypeScript server/PWA/desktop/companion line lives at tag `v0.1.0`
+in git history. It was removed from `main` after the Android port reached
+parity (ADR 0020). Do not resurrect it.
 
 ---
 
 ## 3. Setup
 
-Requires Node 22+ and pnpm.
+Requires **JDK 21** and the **Android SDK** (platform 36, build-tools 36.0.0).
+There is no Node or pnpm step.
 
 ```bash
-pnpm install
-pnpm test          # all packages
-pnpm typecheck
-pnpm --filter @takalif/core test
-pnpm --filter @takalif/server start
+cd packages/android
+./gradlew test               # all unit tests (debug + release)
+./gradlew assembleDebug      # debug APK
+./gradlew testDebugUnitTest --tests "app.takalif.core.GeneratorTest"
 ```
 
-`better-sqlite3` and `esbuild` need native build steps. These are allowlisted in
-`pnpm-workspace.yaml` under `allowBuilds`; if you ever see
-`ERR_PNPM_IGNORED_BUILDS`, that block was removed or a dependency was added that
-needs approving.
+`JAVA_HOME` must point at JDK 21 and `ANDROID_HOME` at the Android SDK. On
+Windows use `gradlew.bat` (or `./gradlew` from Git Bash). The debug APK lands at
+`app/build/outputs/apk/debug/app-debug.apk`.
 
 ---
 
 ## 4. Domain invariants
 
 These are not style preferences. Breaking any of them silently corrupts user
-data. Every one is covered by a test in `packages/core/test/generator.test.ts`.
+data. Every one is covered by a test in
+`packages/android/app/src/test/java/app/takalif/core/GeneratorTest.kt`.
 
 ### 4.1 A `LocalDate` is a `YYYY-MM-DD` string
 
-Never a `Date`, never a UTC instant. All calendar arithmetic runs on
-UTC-midnight `Date` objects used purely as an integer carrier, so that daylight
-saving transitions cannot shift an occurrence by a day. Use the helpers in
-`dates.ts`; do not do date math by hand.
+Never a `Date`, never a UTC instant. All calendar arithmetic runs through
+`java.time.LocalDate` / epoch-day integers used purely as an integer carrier,
+so that daylight saving transitions cannot shift an occurrence by a day. Use the
+helpers in `core/Dates.kt` and `core/Timezones.kt`; do not do date math by hand.
 
 ### 4.2 Terminal states are frozen against automation
 
@@ -113,43 +131,53 @@ pass.
 ### 4.5 A day closes at the rollover time, not at midnight
 
 The occurrence for date `D` stays open until `D+1` at `settings.day_rollover`
-(default `04:00`) in the user's timezone. Sweeping at local midnight would mark
+(default `04:00`) in the stored timezone. Sweeping at local midnight would mark
 every task done after dinner as failed.
 
-### 4.6 Timezone is server-side state
+### 4.6 Timezone is stored app state
 
-Never read the timezone from the device. Two devices in two zones would
-otherwise disagree about what "today" is, and the ledger would fork.
+The timezone is auto-detected from the device **once, on first launch**, stored
+in `settings.timezone`, and editable in Settings from then on (ADR 0020,
+revising the server-era rule). Every day-boundary calculation reads the stored
+value; never read the device timezone ad hoc per operation. Two devices in two
+zones no longer exist: there is one device and one ledger.
 
 ---
 
 ## 5. Where logic belongs
 
-- **All SQL goes in `packages/server/src/repo.ts`.** Routes in `app.ts` call
-  repository functions; they do not contain queries.
-- **All recurrence expansion goes through `expandRRule` in `core/src/rrule.ts`.**
-  Nothing else may import `rrule` directly. That boundary is what makes the
-  library replaceable — swapping to a Temporal-based implementation should be a
-  one-file change.
-- **All schedule/statistics logic belongs in `packages/core`.** If you find
-  yourself writing date logic in a route or component, it belongs in core with a
-  test.
+- **All SQL goes in `packages/android/app/src/main/java/app/takalif/data/Daos.kt`.**
+  `TakalifRepository` owns transactions and domain mapping; Compose screens call
+  the repository and never DAOs or queries.
+- **All recurrence expansion goes through `expandRRule` in `core/Rrule.kt`.**
+  Nothing else may parse or expand RRULE syntax. That boundary is what makes
+  the recurrence engine replaceable and testable in isolation. (`RruleText.kt`
+  only builds RRULE strings for the form; it does not expand them.)
+- **All schedule, statistics and backup-validation logic belongs in
+  `app.takalif.core`.** If you find yourself writing date logic in a screen or
+  repository, it belongs in core with a test.
+- **Reminders are local only.** `notifications/` schedules `AlarmManager`
+  alarms and posts notifications; there is no push, no server, no network. The
+  manifest deliberately declares no `INTERNET` permission.
 
 ---
 
 ## 6. Testing expectations
 
-- `packages/core` is pure, so tests are table-driven and cheap. **New recurrence
-  or statistics behaviour needs a golden test**, not a smoke test.
-- Use a **fixed injected clock** (`helpers.ts` exports `NOW`). Never assert
-  against the real current date.
+- `app.takalif.core` is pure, so tests are table-driven and cheap. **New
+  recurrence or statistics behaviour needs a golden test**, not a smoke test.
+- Use a **fixed injected clock** (`Instant.parse(...)`), never the real current
+  date.
 - Timezone-sensitive tests must assert that behaviour is *invariant* to the host
   machine's zone, not merely correct in the developer's zone.
-- The server needs integration tests against an in-memory SQLite database for
-  anything touching persistence.
+- Persistence, notifications and Compose UI tests run under Robolectric
+  against an in-memory Room database. Compose tests that need
+  `ui-test-manifest` live under `app/src/testDebug/`.
+- Any test touching `org.json` needs Robolectric (the Android stub throws on the
+  bare JVM).
 
-Run `pnpm test` before opening a PR. A PR with failing tests will not be
-reviewed.
+Run `./gradlew test` from `packages/android` before opening a PR. A PR with
+failing tests will not be reviewed.
 
 ---
 
@@ -172,19 +200,17 @@ reviewed.
 | `refactor` | Behaviour-preserving internal change |
 | `test` | Tests only |
 | `docs` | Documentation only |
-| |  |
 | `build` | Build system, dependencies, tooling |
 | `ci` | Pipelines and automation |
-| |  |
 | `chore` | Maintenance that fits nowhere else |
 
-Use `core/`, `server/` or `web/` as a namespace when the change is scoped to one
-package:
+Use the layer as a namespace when the change is scoped to one part of the app:
 
 ```
-feat/core/skip-periods
-fix/server/occurrence-reset
-docs/adr-lazy-materialization
+feat/android/notifications
+fix/core/occurrence-reset
+fix/data/restore-rollback
+docs/adr-edge-only-android-app
 ```
 
 Keep the branch focused on one logical change. A branch that fixes the
@@ -196,7 +222,7 @@ generator *and* restyles the UI should be two branches and two PRs.
    ```bash
    git checkout main
    git pull --ff-only
-   git checkout -b feat/core/thing
+   git checkout -b feat/android/thing
    ```
 2. Commit in small, logical units.
 3. Push the branch:
@@ -219,7 +245,7 @@ Conventional Commits:
 ```
 
 - Subject in the imperative mood, lowercase, no trailing period.
-- Scope is optional; use the package name when relevant.
+- Scope is optional; use `android`, `core`, `data`, `ui`, `ci` when relevant.
 - Explain **why** in the body. The diff already shows what changed.
 
 ```
@@ -229,10 +255,10 @@ Creating a skip period retroactively rewrote already-completed rows,
 because reconciliation re-evaluated every pending date without checking
 the skip periods. Terminal rows are now left alone.
 
-fix(server): guard reset against non-pending occurrences
+fix(data): guard reset against non-pending occurrences
 
-POST /reset returned 200 for an occurrence that was already settled,
-which let clients silently resurrect history.
+Resetting an occurrence that was already settled let callers silently
+resurrect history.
 ```
 
 ### PR descriptions
@@ -265,10 +291,10 @@ maintainer's machine.
 |---|---|
 | Real LAN or public IP addresses, hostnames, WiFi/SSID names | `<PC-IP>`, or the generic example `192.168.1.10:8787` |
 | Pairing tokens, bearer tokens, secrets, key material | `<token>` |
-| Absolute paths from the maintainer machine (`D:\Work\…`, `%APPDATA%\…`) | Paths relative to the repo root (`packages/web/src/…`) |
+| Absolute paths from the maintainer machine (`C:\…`, `/Users/…`, `%APPDATA%\…`) | Paths relative to the repo root (`packages/android/app/src/…`) |
 | Usernames, email, device names, screenshot contents | — just don't include them |
-| Error banners quoted raw — they embed real addresses. **Paraphrase.** | `a 'Cannot reach <server>' error` |
-| Any live ledger content or personal data, even as an example | Use the seed fixture (`pnpm --filter @takalif/server seed`) data when an example helps |
+| Error banners quoted raw when they embed addresses or machine names | Paraphrase them |
+| Any live ledger content or personal data, even as an example | Use test fixtures (`app.takalif.core.GeneratorTest` helpers) when an example helps |
 
 **Before posting, reread the body asking one question:** 'Could someone who
 has never met me learn something private from this?' — if any word answers
@@ -291,13 +317,14 @@ the reasoning that does not fit in a single line.
 ## 8. Pull request checklist
 
 - [ ] Branch is not `main`, and follows the naming convention
-- [ ] `pnpm test` and `pnpm typecheck` pass
-- [ ] New behaviour in `packages/core` has tests, including any new edge case
-      you discovered while writing them
+- [ ] `./gradlew test` and `./gradlew assembleDebug` pass (from `packages/android`)
+- [ ] New behaviour in `app.takalif.core` has tests, including any new edge
+      case you discovered while writing them
 - [ ] Tests use an injected clock, not the real date
 - [ ] No domain invariants (§4) were violated — call this out explicitly in the
       PR description if a change seems to require it
-- [ ] Schema changes include a migration path and are noted in the PR
+- [ ] Schema changes bump the Room `@Database` version and include a
+      `Migration` (never lose history; exported schema updated)
 - [ ] No secrets, no `.env`, no committed database files
 - [ ] PR description explains the *reason* for the change
 - [ ] PR description (title, body, and any comments) contains no internal
@@ -317,9 +344,11 @@ the reasoning that does not fit in a single line.
 - **A quota model** ("3x per week"). This project models *schedules*. Quotas
   are a different product, and adopting one breaks the semantics of the ledger.
 - **Terminal-state mutation.** See §4.2.
-- **Timezone read from the device.** See §4.6.
-- **A second RRULE library used anywhere but `rrule.ts`.**
-- **Scope creep on multi-user, auth, or sharing** without agreeing on it first.
+- **Timezone read from the device ad hoc.** See §4.6.
+- **A second recurrence implementation.** RRULE syntax stays inside
+  `core/Rrule.kt`.
+- **Scope creep on accounts, sync, cloud, sharing, or a server.** The app has no
+  network permission and one writer; see ADR 0020.
 
 ---
 
@@ -327,8 +356,10 @@ the reasoning that does not fit in a single line.
 
 `docs/adr/` records the reasoning behind each architectural choice. Before
 changing something structural — the data model, the materialization strategy,
-the status set, the client/server split — read the relevant ADR and open a PR
-that supersedes it rather than editing history.
+the status set, the notification model — read the relevant ADR and open a PR
+that supersedes it rather than editing history. ADR 0020 (edge-only Android
+app) supersedes 0006 (PWA + self-hosted server), 0008 (container packaging) and
+0019 (offline companion).
 
 `Plan.md` is the maintainer's local roadmap. It is gitignored and not part of
 the project's public documentation.

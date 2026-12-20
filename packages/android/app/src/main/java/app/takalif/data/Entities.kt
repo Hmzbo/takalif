@@ -7,13 +7,13 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
- * Room entities — Kotlin port of `packages/server/src/schema.sql`.
+ * Room entities for the on-device SQLite database.
  *
- * Field-for-field the same tables and columns: snake_case column names,
- * STRICT-style type discipline via Kotlin types, unique constraints as
- * unique indices, and foreign keys with ON DELETE CASCADE matching the SQL.
+ * Field-for-field the same tables and columns as the `v0.1.0` server schema:
+ * snake_case column names, STRICT-style type discipline via Kotlin types,
+ * unique constraints as unique indices, and foreign keys with ON DELETE CASCADE.
  * `push_subscriptions` is deliberately absent — there is no server; reminders
- * are local (Phase 4).
+ * are local notifications.
  *
  * Boolean columns (`track_streak`, `active`) map to SQLite INTEGER 0/1 as
  * before. Occurrence `status` stays a TEXT column restricted to the four

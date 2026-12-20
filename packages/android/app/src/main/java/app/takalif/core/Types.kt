@@ -1,7 +1,7 @@
 package app.takalif.core
 
 /**
- * Domain types — Kotlin port of `packages/core/src/types.ts`.
+ * Domain types. Ported from the TypeScript core frozen at tag `v0.1.0`.
  * Field-for-field the same shapes; optional TS fields become nullable with
  * defaults so call sites stay terse.
  */
@@ -20,11 +20,11 @@ data class Settings(
      * rules. It does not constrain what a rule can be.
      */
     val defaultCalendar: CalendarKind = CalendarKind.GREGORIAN,
-    /** Optional destination for fallback email reminders. */
+    /** Kept for backup-format compatibility; no delivery channel today. */
     val email: String? = null,
-    /** ntfy topic for reminder fallback. Null disables. */
+    /** Kept for backup-format compatibility (optional future outbound channel). */
     val ntfyTopic: String? = null,
-    /** ntfy server base URL. Null means the public default. */
+    /** Kept for backup-format compatibility; null means the public default. */
     val ntfyServer: String? = null,
 )
 

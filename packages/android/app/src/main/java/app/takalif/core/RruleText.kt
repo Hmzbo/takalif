@@ -1,10 +1,9 @@
 package app.takalif.core
 
 /**
- * Schedule presets and human-readable RRULE descriptions — Kotlin port of
- * `packages/web/src/rrulePresets.ts`. Pure and tested: a wrong RRULE string
- * silently creates a wrong schedule, so building it gets the same treatment
- * as domain code.
+ * Schedule presets and human-readable RRULE descriptions. Ported from the
+ * v0.1.0 web client. Pure and tested: a wrong RRULE string silently creates a
+ * wrong schedule, so building it gets the same treatment as domain code.
  */
 
 enum class WeekdayKey(val code: String, val label: String) {

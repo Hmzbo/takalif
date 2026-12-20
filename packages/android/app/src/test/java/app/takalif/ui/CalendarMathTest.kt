@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Ported from `packages/web/test/calendar.test.ts`. */
+/** Ported from the v0.1.0 web client's calendar tests. */
 class CalendarMathTest {
 
     @Test fun weekStartReturnsMondayOfContainingWeek() {

@@ -3,8 +3,8 @@ package app.takalif.ui
 import app.takalif.core.Dates
 
 /**
- * Pure date-grid math for the Calendar tab — port of the web's
- * `calendar.ts`. Display-only arithmetic on `java.time.LocalDate`.
+ * Pure date-grid math for the Calendar tab. Ported from the v0.1.0 web
+ * client; display-only arithmetic on `java.time.LocalDate`.
  * Weeks start Monday (ISO).
  */
 

@@ -162,14 +162,14 @@ with its own semantics rather than an absence of data.
 
 ## 9. Report shape
 
-```ts
-interface PeriodReport {
-  from: LocalDate;
-  to: LocalDate;
-  overall: AdherenceSummary;
-  trend: TrendPoint[];
-  perRule: RuleBreakdown[];
-}
+```kotlin
+data class PeriodReport(
+    val from: LocalDate,              // YYYY-MM-DD
+    val to: LocalDate,
+    val overall: AdherenceSummary,
+    val trend: List<TrendPoint>,
+    val perRule: List<RuleBreakdown>,
+)
 ```
 
 `overall` covers the whole period; `perRule` gives a summary and an optional

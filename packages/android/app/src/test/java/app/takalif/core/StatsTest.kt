@@ -4,7 +4,7 @@ import org.junit.Test
 import org.junit.Assert.*
 
 /**
- * Ported golden cases from `packages/core/test/stats.test.ts`.
+ * Ported golden cases from the TypeScript core test suite (tag `v0.1.0`).
  */
 class StatsTest {
 
