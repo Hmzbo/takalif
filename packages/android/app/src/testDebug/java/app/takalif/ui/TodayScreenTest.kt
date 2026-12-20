@@ -3,6 +3,7 @@ package app.takalif.ui
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
@@ -12,7 +13,6 @@ import app.takalif.data.CreateRuleInput
 import app.takalif.data.TakalifDatabase
 import app.takalif.data.TakalifRepository
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -21,6 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Compose UI test for Today: the core loop — see the day's task, tap a status
@@ -30,15 +31,12 @@ import java.time.Instant
 @Config(sdk = [34])
 class TodayScreenTest {
 
-    @get:Rule
-    val composeRule = createComposeRule()
+    private val composeRule = createComposeRule()
 
     private var db: TakalifDatabase? = null
 
-    @After
-    fun tearDown() {
-        db?.close()
-    }
+    @get:Rule
+    val rules = composeRuleWithDatabase(composeRule) { db }
 
     private fun newRepo(): TakalifRepository {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -62,7 +60,7 @@ class TodayScreenTest {
                 ),
             )
         }
-        var mutated = false
+        val mutated = AtomicBoolean(false)
         composeRule.setContent {
             TakalifTheme(dynamicColor = false) {
                 TodayScreen(
@@ -70,18 +68,22 @@ class TodayScreenTest {
                     refreshToken = 0,
                     date = "2026-09-30",
                     onDateChange = {},
-                    onMutated = { mutated = true },
+                    onMutated = { mutated.set(true) },
                     onNewTask = {},
                 )
             }
         }
-        composeRule.waitForIdle()
+        // The initial load runs in a LaunchedEffect on Room's query executor,
+        // which waitForIdle() does not track; wait for the card to render.
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Workout").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Workout").assertIsDisplayed()
         composeRule.onNodeWithText("Done").performClick()
         // onMutated fires only after the repo call (including its trailing
         // materialize) has finished, so nothing is still touching the database
         // when the test tears down.
-        composeRule.waitUntil(5_000) { mutated }
+        composeRule.waitUntil(5_000) { mutated.get() }
         composeRule.waitForIdle()
         val occ = runBlocking { repo.occurrencesOn("2026-09-30").single() }
         assertEquals(OccurrenceStatus.DONE, occ.status)

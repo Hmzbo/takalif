@@ -7,8 +7,7 @@ import androidx.room.RoomDatabase
 
 /**
  * The on-device database — one writer, one SQLite file, no server.
- * Schema mirrors `packages/server/src/schema.sql` (minus push_subscriptions,
- * which have no meaning without a server).
+ * The schema is defined by the Room entities in [Entities.kt].
  */
 @Database(
     entities = [

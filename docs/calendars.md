@@ -27,17 +27,23 @@ never accepted and then quietly produce nothing.
 
 ## 2. Expansion
 
-`expandRRule` in `core/src/rrule.ts` expands a rule over an inclusive date range
-and returns civil dates.
+`expandRRule` in
+`packages/android/app/src/main/java/app/takalif/core/Rrule.kt` expands a rule
+over an inclusive date range and returns civil dates.
 
-```ts
-type RRuleExpander = (options: {
-  rrule: string; dtstart: LocalDate; from: LocalDate; to: LocalDate;
-}) => LocalDate[];
+```kotlin
+fun expandRRule(
+    rrule: String,
+    dtstart: LocalDate,
+    from: LocalDate,
+    to: LocalDate,
+    calendar: CalendarKind = CalendarKind.GREGORIAN,
+): List<LocalDate>
 ```
 
-All dates are handled as UTC-midnight carriers, so a daylight-saving transition
-cannot shift an occurrence by a day.
+`LocalDate` here is the core's `typealias LocalDate = String`, always
+`YYYY-MM-DD`; parsing and arithmetic go through `java.time.LocalDate`, so a
+daylight-saving transition cannot shift an occurrence by a day.
 
 ### Correct month-end behaviour
 
@@ -48,9 +54,10 @@ This is the classic RRULE trap, and it is covered by a golden test.
 
 ### The seam
 
-`expandRRule` is the only place that imports an RRULE library. Swapping
-implementations is a one-file change, and the generator is testable without
-depending on library behaviour.
+`Rrule.kt` is the only file that knows recurrence syntax. The parser and
+expander are implemented directly rather than via a third-party library
+(ical4j 4.x was evaluated and dropped); swapping implementations is a one-file
+change, and the generator is testable without depending on library behaviour.
 
 ---
 
@@ -109,39 +116,33 @@ So `BYMONTHDAY=30` skips the 29-day months — exactly the behaviour
 
 ## 4. Hijri date conversion
 
-### No dependency
+### No runtime dependency
 
-Node 22 and every target browser ship full ICU, which includes the Islamic
-calendars. There is no date library to vendor.
+`Calendars.kt` is pure Kotlin — no `android.icu` calls at runtime and no date
+library to vendor.
 
-| Variant | ICU tag | 2026-10-02 |
+| Variant | Tag | 2026-10-02 |
 |---|---|---|
 | Umm al-Qura | `islamic-umalqura` | 4/21/1448 AH |
 | Civil (arithmetic) | `islamic-civil` | 4/19/1448 AH |
 | Tabular | `islamic-tbla` | 4/20/1448 AH |
-| Persian Gulf Standard | `islamic-rgsa` | 4/21/1448 AH |
 
-Formatting works continuously from 2020 to at least 2400.
+- **civil / tbla** use the tabular arithmetic formulas; they differ only by
+  epoch (Friday vs Thursday). The original core was verified byte-exact against
+  ICU over every 37th day from 1900–2100 (1,975/1,975 per variant), and the
+  Kotlin port is checked against ICU-derived golden values.
+- **Umm al-Qura** is a published table, not a formula: month lengths for Hijri
+  years 1200–1800 are embedded in `UmmAlQuraData.kt`, generated from ICU.
+  Outside that range conversion falls back to civil arithmetic — a documented
+  divergence, far beyond any realistic rule window.
 
 ### Inversion
 
 Recurrence needs the other direction: given a Hijri month and day, find the
-Gregorian civil dates.
-
-`Intl` does not provide this, so it is done by binary search over a ±400-day
-bracket seeded from the arithmetic mean solar year:
-
-```ts
-const seed = Date.UTC(2026, 0, 1) + (hy - 1447) * 354.367 * DAY;
-let lo = seed - 400 * DAY;
-let hi = seed + 400 * DAY;
-while (lo < hi) {
-  const mid = Math.floor((lo + hi) / 2 / DAY) * DAY;
-  const h = toHijri(new Date(mid));
-  const cmp = h.y - hy || h.m - hm || h.d - hd;
-  if (cmp < 0) lo = mid + DAY; else hi = mid;
-}
-```
+Gregorian civil dates. `toGregorian` is that primitive; `toHijri` is the
+forward direction and `hijriMonthLength` reports month lengths. Nonexistent days
+(day 30 of a 29-day month) return null and are rejected by the caller — skipped,
+never clamped.
 
 **Verified exhaustively:** round-tripping every day across two Gregorian years
 gives 730/730 correct, 0 failures, on both Umm al-Qura and civil.
@@ -155,14 +156,13 @@ Verified against the real use case — 13/14/15 of the first three months of
 2026-08-26  2026-08-27  2026-08-28
 ```
 
-Nonexistent days (day 30 of a 29-day month) must be skipped, never clamped.
-
 ---
 
 ## 5. Which Islamic variant
 
-**Not decided.** This is a product decision for the intended users, not a
-technical one, and it is more consequential than it looks.
+**Decided: Umm al-Qura is the default, with civil and tabular selectable per
+rule.** (`DEFAULT_HIJRI` is `ISLAMIC_UMALQURA`.) Product decision, not a technical
+one, and more consequential than it looks:
 
 | Option | Behaviour | Trade-off |
 |---|---|---|
@@ -171,15 +171,14 @@ technical one, and it is more consequential than it looks.
 | **Observational** | What people actually do | Cannot be predicted in advance, so it cannot drive a recurrence engine at all. |
 
 The honest options are Umm al-Qura or civil as the default, with the other
-selectable.
+selectable. That is what ships: Umm al-Qura by default, civil and tabular
+selectable per rule.
 
 A more ambitious option: keep the *schedule* in a calculated calendar while
 letting the user confirm or correct each occurrence against what they actually
 observed. That reconciles predictability with practice, at the cost of more
-complexity in the ledger.
-
-Current recommendation: **Umm al-Qura default, civil selectable, observational
-supported as manual confirmation only.**
+complexity in the ledger. Observational confirmation is not implemented; it
+remains a manual adjustment only.
 
 ---
 
@@ -202,10 +201,9 @@ like any other rule with a `due_time`.
 
 ## 7. Right-to-left layout
 
-Arabic is read right-to-left, so the client must lay out correctly under
-`dir="rtl"`.
-
-Using CSS logical properties (`margin-inline-start`, `inset-inline-end`) rather
-than physical ones (`margin-left`) makes this mostly free — but only if it is
-done from the start. Retrofitting RTL into a stylesheet written with physical
-properties is expensive, which is why it is recorded here.
+Arabic is read right-to-left, so the UI must lay out correctly under
+`LayoutDirection.Rtl`. Compose mirrors `start`/`end` padding, rows and alignments
+when the layout direction flips. Using logical start/end modifiers rather than
+physical left/right ones makes this mostly free — but only if it is done from
+the start. Retrofitting RTL into layout code written with physical directions
+is expensive, which is why it is recorded here.

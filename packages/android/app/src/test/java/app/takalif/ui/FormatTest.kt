@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-/** Ported from `packages/web/test/format.test.ts`. */
+/** Ported from the v0.1.0 web client's format tests. */
 class FormatTest {
 
     @Test fun adherenceRoundsToWholePercent() {

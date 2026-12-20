@@ -3,8 +3,8 @@ package app.takalif.core
 private fun planKey(ruleId: String, scheduledDate: LocalDate): String = "$ruleId|$scheduledDate"
 
 /**
- * Apply a plan to an in-memory occurrence list — Kotlin port of
- * `packages/core/src/applyPlan.ts`.
+ * Apply a plan to an in-memory occurrence list. Ported from the TypeScript
+ * core frozen at tag `v0.1.0`.
  *
  * Pure: returns a new list and never mutates its input. The database layer
  * applies the same plan against SQL; tests use this to simulate persistence,

@@ -8,7 +8,7 @@ import java.time.LocalDate as JLocalDate
 import java.util.TimeZone
 
 /**
- * Ported golden cases from `packages/core/test/generator.test.ts`.
+ * Ported golden cases from the TypeScript core test suite (tag `v0.1.0`).
  * NOW is fixed midday 2026-09-30 UTC, mirroring the TS helpers.
  */
 class GeneratorTest {

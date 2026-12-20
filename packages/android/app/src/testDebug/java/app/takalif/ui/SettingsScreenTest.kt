@@ -10,7 +10,6 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.takalif.data.TakalifDatabase
 import app.takalif.data.TakalifRepository
-import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,15 +26,12 @@ import java.time.Instant
 @Config(sdk = [34])
 class SettingsScreenTest {
 
-    @get:Rule
-    val composeRule = createComposeRule()
+    private val composeRule = createComposeRule()
 
     private var db: TakalifDatabase? = null
 
-    @After
-    fun tearDown() {
-        db?.close()
-    }
+    @get:Rule
+    val rules = composeRuleWithDatabase(composeRule) { db }
 
     private fun newRepo(): TakalifRepository {
         val context = ApplicationProvider.getApplicationContext<Context>()

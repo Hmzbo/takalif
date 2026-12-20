@@ -84,8 +84,7 @@ interface OccurrenceDao {
 
     /**
      * Pending guard + COALESCE: terminal rows are frozen, and a user note is
-     * preserved when the update carries none (a sweep, for instance) — the
-     * exact semantics of the server's `applyPlanToDb`.
+     * preserved when the update carries none (a sweep, for instance).
      */
     @Query(
         "UPDATE occurrences SET status = :status, note = COALESCE(:note, note), updated_at = :ts " +
