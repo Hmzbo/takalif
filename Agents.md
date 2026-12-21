@@ -329,7 +329,7 @@ the reasoning that does not fit in a single line.
       PR description if a change seems to require it
 - [ ] Schema changes bump the Room `@Database` version and include a
       `Migration` (never lose history; exported schema updated)
-- [ ] No secrets, no `.env`, no committed database files
+- [ ] No secrets, no `.env`, no keystore material, no committed database files
 - [ ] PR description explains the *reason* for the change
 - [ ] PR description (title, body, and any comments) contains no internal
       identifiers — addresses, tokens, machine paths, user data; §7's rules

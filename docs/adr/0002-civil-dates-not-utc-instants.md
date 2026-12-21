@@ -18,9 +18,10 @@ time.
 
 A `LocalDate` is a `YYYY-MM-DD` string. It carries **no time and no offset**.
 
-All calendar arithmetic runs on UTC-midnight `Date` objects used purely as an
-integer carrier. The user's timezone enters only where a real wall-clock question
-is being asked — "what is today?", "has this day's bucket closed?".
+All calendar arithmetic runs through `java.time.LocalDate` and epoch-day
+integers used purely as an integer carrier. The user's stored timezone enters
+only where a real wall-clock question is being asked — "what is today?", "has
+this day's bucket closed?".
 
 ---
 
@@ -43,8 +44,9 @@ host machine's zone. Asserted by test.
 
 **Negative**
 
-- Mixing `LocalDate` with `Date` requires deliberate conversion. The boundary is
-  narrow and contained in `dates.ts`, but it must be respected.
+- Converting between the `YYYY-MM-DD` string, `java.time.LocalDate` and
+  epoch-day integers requires deliberate conversion. The boundary is narrow and
+  contained in `core/Dates.kt` and `core/Timezones.kt`, but it must be respected.
 
 ---
 

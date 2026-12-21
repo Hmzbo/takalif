@@ -39,14 +39,16 @@ that bucket closes*. Both are required, and they are orthogonal.
 
 - Work done late in the evening is not recorded as failure.
 - The boundary is a user setting, so it can be tuned rather than imposed.
-- Closing time is computed in the user's zone, so it is correct regardless of
-  where the server runs.
+- Closing time is computed in the stored timezone (auto-detected once on first
+  launch, then editable; [ADR 0020](0020-edge-only-android-app.md)), so it does
+  not depend on the host machine's zone.
 
 **Negative**
 
 - An additional setting to explain.
-- Timezone arithmetic enters the hot path. Contained in `zonedTimeToUtc`, which
-  handles both the spring-forward gap and the fall-back ambiguity, both tested.
+- Timezone arithmetic enters the hot path. Contained in `core/Timezones.kt`
+  (`zonedTimeToUtc`), which handles both the spring-forward gap and the
+  fall-back ambiguity, both tested.
 
 ---
 

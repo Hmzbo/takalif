@@ -95,9 +95,9 @@
 - **R8.2** Reminders are scheduled on-device with Android alarms, so they fire
   without the app being open and are rescheduled after reboot, rule edits and
   settings changes.
-- **R8.3** Reminders are local only: no web push, no server tick, no account. An
-  optional outbound channel (ntfy) remains future work; email stays a listed
-  future fallback.
+- **R8.3** Reminders are local only: no web push, no server tick, no account.
+  The stored email and ntfy settings remain only for backup-format compatibility
+  and future outbound channels; nothing is sent today.
 
 ---
 

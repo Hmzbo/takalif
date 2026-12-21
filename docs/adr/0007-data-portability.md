@@ -6,10 +6,10 @@
 
 ## Context
 
-Two risks converge on one requirement. The solo-maintainer bus factor (Plan §9)
-means the project could stop; the statistics are years of personal history, so
-"keep running the server forever" is not a preservation strategy. The data must
-outlive the application, in formats other tools can read.
+Two risks converge on one requirement. The solo-maintainer bus factor means the
+project could stop; the statistics are years of personal history, so "keep some
+host running forever" is not a preservation strategy. The data must outlive the
+application, in formats other tools can read.
 
 Requirements R7.1–R7.4 ask for full JSON backup and restore, CSV export of the
 ledger, CalDAV `VTODO` export with `RRULE`, and import from at least one of the
@@ -24,10 +24,9 @@ above.
 The envelope (`BACKUP_VERSION`, currently 1) carries settings, rules, rule
 versions, occurrences, skip periods and exceptions. Validation
 (`parseBackupDocument`) runs before any row is touched and rejects everything
-the interactive routes would reject — bad RRULEs, unknown calendars, dates
-before a rule's `created_date` — plus backup-specific hazards: duplicate ids,
-duplicate `(rule_id, scheduled_date)` pairs, occurrences pointing at unknown
-rule versions.
+the interactive UI would reject — bad RRULEs, unknown calendars, dates before a
+rule's `created_date` — plus backup-specific hazards: duplicate ids, duplicate
+`(rule_id, scheduled_date)` pairs, occurrences pointing at unknown rule versions.
 
 Restore **replaces** the dataset in a single transaction. It is an explicit,
 confirm-gated user action, which is why it may write terminal rows the
@@ -36,17 +35,16 @@ the frozen-history invariant.
 
 Two things deliberately do not round-trip:
 
-- `push_subscriptions` are excluded from backups and survive a restore. Device
-  endpoints are not portable data; wiping them would orphan every installed
-  client with no way back.
-- `reminded_at` resets. It records that *this* server already sent a
-  notification, not ledger state.
+- `push_subscriptions` from the `v0.1.0` server schema have no counterpart on
+  the device; the Android schema has no such table, and the field is ignored if
+  an older backup carries it.
+- `reminded_at` is excluded from backups and resets on restore. It records that
+  *this* device already showed a notification, not ledger state.
 
 **CSV is the ledger for spreadsheets — export only.** One row per occurrence
 joined with its rule title, RFC 4180 quoting, plus a `'` prefix on fields
-starting with `= + - @` (OWASP formula-injection guidance). The default window
-is the trailing year; the complete history is the JSON backup, and an unbounded
-CSV would be a denial of service on the event loop.
+starting with `= + - @` (OWASP formula-injection guidance). The Android app
+exports the complete ledger; the JSON backup remains the canonical archive.
 
 **VTODO is the schedules for other tools — export only.** Each rule becomes a
 `VTODO` with a stable `UID:{id}@takalif`, plain-RFC `RRULE`, and `DTSTART`. Our
@@ -63,10 +61,12 @@ lifted into real `EXDATE` properties. Archived rules export as
 
 - A user can leave at any time with everything: history (JSON/CSV) and
   schedules (VTODO/JSON).
-- Import is one code path with one validator, tested as golden files in core
-  and round-trips in server integration tests.
-- Corrupt files fail with a named validation error and write nothing; residual
-  storage errors map to a generic 400 that leaks no schema detail.
+- Import is one code path with one validator, tested as golden files in
+  `core/InteropTest.kt` and round-trips against Room in
+  `data/BackupRestoreTest.kt`.
+- Corrupt files fail with a named validation error and write nothing; the
+  Backup & export screen shows the error text and leaves the existing dataset
+  untouched.
 
 **Negative — accepted**
 

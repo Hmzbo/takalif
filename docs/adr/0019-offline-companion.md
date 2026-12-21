@@ -1,6 +1,6 @@
 # ADR 0019 — Offline companion: read cache plus an outbox, server still the truth
 
-**Status:** Accepted (2026-10-10)
+**Status:** Superseded by [ADR 0020](0020-edge-only-android-app.md) (accepted 2026-10-10)
 
 ---
 

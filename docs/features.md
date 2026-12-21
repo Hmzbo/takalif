@@ -194,9 +194,10 @@ reviewed on Today.
 - Alarms are refreshed on app start, after every mutation (rule edit, archive,
   settings change), and on boot. Archived rules and terminal rows produce no
   alarm.
-- No web push, no VAPID, no server tick, no ntfy delivery today; email remains a
-  listed future fallback. ntfy settings fields stay in the backup format for
-  compatibility.
+- Reminders are local only: no web push, no VAPID, no server tick, no account.
+  The stored `email`, `ntfy_topic` and `ntfy_server` settings remain for
+  backup-format compatibility and future outbound channels; nothing is sent
+  today.
 
 ---
 
@@ -207,8 +208,8 @@ reviewed on Today.
   everything on the device, resets per-device `reminded_at`, and materialises the
   current window from the restored rules. Backups keep the `v0.1.0` field names,
   so they move between the frozen server line and the app.
-- **CSV** — the occurrence ledger, for spreadsheets or analysis, with RFC 4180
-  quoting and formula-injection neutralisation.
+- **CSV** — the complete occurrence ledger, for spreadsheets or analysis, with
+  RFC 4180 quoting and formula-injection neutralisation.
 - **CalDAV `VTODO`** — schedules with their `RRULE`, so another tool can pick up
   where this one leaves off.
 

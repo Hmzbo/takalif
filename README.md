@@ -96,10 +96,11 @@ them to get right, because their data model cannot express it.
 2. Download `takalif-vX.Y.Z.apk`.
 3. Open the APK on your phone and allow installing from this source when asked.
 
-Requires Android 8.0 (API 26) or newer. There is no account and no server: the
-ledger lives in a local SQLite database on the phone, and the app requests no
-network permission. Use **Settings → Backup & export** to save a JSON backup
-somewhere you own.
+Requires Android 8.0 (API 26) or newer. The first Android release is `v1.0.0`
+(`v0.1.0` is the frozen server-era release kept for existing users; see below).
+There is no account and no server: the ledger lives in a local SQLite database on
+the phone, and the app requests no network permission. Use
+**Settings → Backup & export** to save a JSON backup somewhere you own.
 
 ### Build from source (optional)
 

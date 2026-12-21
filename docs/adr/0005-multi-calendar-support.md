@@ -55,16 +55,18 @@ converts each target day back to a Gregorian civil date.
 
 - Gregorian and Hijri commitments coexist naturally.
 - No change to the ledger or the statistics.
-- No new dependency: `Intl` in Node and browsers carries all the Islamic
-  variants, with formatting verified continuously from 2020 to at least 2400.
+- No new dependency: `Calendars.kt` is pure Kotlin. Civil and tabular months
+  use arithmetic formulas; Umm al-Qura uses an embedded month-length table for
+  1200–1800 AH generated from ICU, with civil arithmetic outside that range.
 - Hijri month-end behaviour reuses the existing rule: day 30 skips 29-day months,
   exactly as day 31 skips February.
 
 **Negative**
 
-- Hijri→Gregorian inversion is not provided by `Intl` and must be implemented by
-  binary search. Verified exhaustively at 730/730 round-trips across two Gregorian
-  years on both Umm al-Qura and civil.
+- Hijri→Gregorian inversion is computed from the arithmetic formulas or the
+  embedded Umm al-Qura table rather than library date APIs. Verified exhaustively
+  at 730/730 round-trips across two Gregorian years on both Umm al-Qura and
+  civil.
 - The variant choice is a product question, not a technical one, and it has real
   consequences for credibility. See below.
 
@@ -83,23 +85,24 @@ meaningless.
 
 ### A third-party date library
 
-Rejected: `Intl` already provides the calendars, and a library would add a
-dependency that must be kept in sync across server and browser.
+Rejected: the conversion is small and pure — a handful of arithmetic formulas
+plus one month-length table — and a library would add a dependency for no gain.
 
 ---
 
-## Open: which Islamic variant is the default
+## Which Islamic variant is the default
 
-**Not decided.** This is a question for the intended users, not for the
-implementer.
+**Decided: Umm al-Qura is the default, with civil and tabular selectable per
+rule.** (`DEFAULT_HIJRI` is `ISLAMIC_UMALQURA`.) This is a product decision,
+not a technical one, and more consequential than it looks:
 
 | Option | Behaviour | Trade-off |
 |---|---|---|
-| **Umm al-Qura** | Official in Saudi Arabia, followed widely | A published *table*, periodically corrected; cannot be computed arbitrarily far ahead |
+| **Umm al-Qura** | Official in Saudi Arabia, followed widely | A published *table*; this app embeds 1200–1800 AH and falls back to civil outside that range |
 | **Civil** | Pure arithmetic | Stable forever, but differs from Umm al-Qura by roughly a day, which users will notice |
 | **Observational** | What people actually do | Cannot be predicted, so it cannot drive a recurrence engine |
 
-Current recommendation: **Umm al-Qura default, civil selectable, observational
+Chosen: **Umm al-Qura default, civil and tabular selectable, observational
 supported as manual confirmation only.**
 
 ---
@@ -120,6 +123,8 @@ a `due_time`.
 
 ## Also required
 
-Right-to-left layout. Arabic is read RTL, so the client must render correctly
-under `dir="rtl"`. Using CSS logical properties rather than physical ones makes
-this mostly free — but only if adopted from the start.
+Right-to-left layout. Arabic is read RTL, so the UI must render correctly under
+`LayoutDirection.Rtl`. Compose mirrors logical `start`/`end` modifiers, rows and
+alignments when the layout direction flips; using logical rather than physical
+left/right directions makes this mostly free — but only if it is adopted from
+the start.
