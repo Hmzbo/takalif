@@ -2,7 +2,7 @@
 
 **Status:** Approved — Option B (native Kotlin + Jetpack Compose), minSdk 26, plain Kotlin, Phase 1 as one PR with multiple commits.
 **Date:** 2026-12-07
-**Progress (2026-12-20):** Phases 0–6 implemented — native core, Room repository, Compose UI, local reminders, backup/export, and the TypeScript line removed. Phase 7 (signed release APK) remains.
+**Progress (2026-12-21):** Phases 0–7 implemented — native core, Room repository, Compose UI, local reminders, backup/export, the TypeScript line removed, and the tag-triggered signed release APK workflow with a download-first README.
 **Goal:** Takalif becomes a single Android app, native, fully offline, no server, no network, no pairing. Best-in-class design and smoothness are now the priority; code reuse is secondary.
 
 ---

@@ -87,6 +87,10 @@ cd packages/android
 Windows use `gradlew.bat` (or `./gradlew` from Git Bash). The debug APK lands at
 `app/build/outputs/apk/debug/app-debug.apk`.
 
+Release signing and publishing are described in `docs/releasing.md`. Keystore
+material (`*.jks`, `*.keystore`, `keystore.properties`) is gitignored and must
+never be committed.
+
 ---
 
 ## 4. Domain invariants

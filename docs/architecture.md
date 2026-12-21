@@ -201,6 +201,13 @@ One user, one process, one SQLite file via Room.
 
 ## 8. Deployment
 
+Install the signed APK from the [latest GitHub
+release](https://github.com/Hmzbo/takalif/releases/latest). Each
+`vMAJOR.MINOR.PATCH` tag triggers `.github/workflows/release.yml`, which runs
+the tests, builds a signed release APK, verifies its signature, package and
+version, and attaches `takalif-vX.Y.Z.apk` to the GitHub release. Signing
+material lives in repository secrets; see [`releasing.md`](releasing.md).
+
 Build from source with JDK 21 and the Android SDK (platform 36, build-tools
 36.0.0):
 
@@ -216,4 +223,4 @@ uploads the debug APK as an artifact.
 
 The frozen `v0.1.0` release (Docker server, PWA, Windows desktop app, Android
 companion) lives at the `v0.1.0` tag; its code and documentation are preserved
-there and are not part of `main`. A signed release APK workflow is planned.
+there and are not part of `main`.

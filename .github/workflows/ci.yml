@@ -1,9 +1,10 @@
 name: CI
 
-# Gates every pull request with the Android unit tests and a debug build.
-# Robolectric runs the Room, notification and Compose tests on the JVM, so this
-# needs no emulator; the APK is uploaded so a review can install the exact
-# artifact CI built.
+# Gates every pull request with the Android unit tests and the debug and release
+# builds. Robolectric runs the Room, notification and Compose tests on the JVM,
+# so this needs no emulator; the release build runs R8 unsigned, so shrinking
+# problems surface before a release tag. The debug APK is uploaded so a review
+# can install the exact artifact CI built.
 on:
   # Every PR, not just those targeting main: phases are stacked, and a stacked
   # PR must still be gated by the same tests.
@@ -41,8 +42,8 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
-      - name: Unit tests and debug APK
-        run: ./gradlew test assembleDebug --no-daemon
+      - name: Unit tests and builds
+        run: ./gradlew test assembleDebug assembleRelease --no-daemon
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
