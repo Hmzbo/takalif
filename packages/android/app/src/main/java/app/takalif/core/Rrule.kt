@@ -517,7 +517,8 @@ private fun expandHijri(
         if (firstG > to) break
 
         val monthsSinceAnchor = (year - anchor.year) * 12 + (month - anchor.month)
-        if (lastG >= effectiveFrom && monthsSinceAnchor >= 0 && monthsSinceAnchor % interval == 0) {
+        val monthAllowed = parsed.byMonth == null || month in parsed.byMonth
+        if (monthAllowed && lastG >= effectiveFrom && monthsSinceAnchor >= 0 && monthsSinceAnchor % interval == 0) {
             if (bySetPos != null && byDays.isNotEmpty()) {
                 // "Last Friday of the Hijri month" — collect the month's dates
                 // that match a weekday, then index from either end.

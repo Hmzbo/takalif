@@ -41,6 +41,27 @@ enum class CalendarKind(val tag: String) {
 /** The default non-Gregorian calendar, per the product decision (Umm al-Qura). */
 val DEFAULT_HIJRI: CalendarKind = CalendarKind.ISLAMIC_UMALQURA
 
+/** English month names, indexed by month number 1-12. */
+val GREGORIAN_MONTH_NAMES: List<String> = listOf(
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+
+/** Hijri month names in order, indexed by month number 1-12. */
+val HIJRI_MONTH_NAMES: List<String> = listOf(
+    "Muharram", "Safar", "Rabi' I", "Rabi' II",
+    "Jumada I", "Jumada II", "Rajab", "Sha'ban",
+    "Ramadan", "Shawwal", "Dhu al-Qa'dah", "Dhu al-Hijjah",
+)
+
+/** Month name for a 1-based month number in [calendar]'s own year. */
+fun calendarMonthName(month: Int, calendar: CalendarKind): String =
+    if (calendar == CalendarKind.GREGORIAN) {
+        GREGORIAN_MONTH_NAMES.getOrElse(month - 1) { "Month $month" }
+    } else {
+        HIJRI_MONTH_NAMES.getOrElse(month - 1) { "Month $month" }
+    }
+
 data class HijriDate(
     /** Hijri year, e.g. 1448. */
     val year: Int,
