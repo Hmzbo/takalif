@@ -13,6 +13,7 @@ Read these in rough order:
 | [`data-model.md`](data-model.md) | Entities, schema, and the invariants that protect user data |
 | [`statistics.md`](statistics.md) | The adherence formulas, worked through |
 | [`calendars.md`](calendars.md) | Recurrence, RFC 5545 RRULE, and Gregorian + Hijri support |
+| [`releasing.md`](releasing.md) | Signing setup, the release workflow, and tagging a release |
 
 [`adr/`](adr/index.md) records why each architectural decision was made. When a
 decision is superseded, write a new ADR that supersedes it rather than editing

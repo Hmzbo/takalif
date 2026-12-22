@@ -11,6 +11,11 @@ local.properties
 .env
 .env.local
 
+# Release signing material: never commit keys or their passwords.
+*.jks
+*.keystore
+keystore.properties
+
 # Local database copies. `/data/` is the old server-era runtime directory;
 # anchored so it does not also hide app/takalif/data in the Android sources.
 /data/

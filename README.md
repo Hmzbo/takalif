@@ -90,11 +90,21 @@ them to get right, because their data model cannot express it.
 
 ## Quick start
 
-### Android app
+### Install the Android app
 
-The app lives in `packages/android/`. There is no release APK yet — build from
-source with JDK 21 and the Android SDK (platform 36, build-tools 36.0.0). No
-Node, no Docker, no server:
+1. Open the [latest release](https://github.com/Hmzbo/takalif/releases/latest).
+2. Download `takalif-vX.Y.Z.apk`.
+3. Open the APK on your phone and allow installing from this source when asked.
+
+Requires Android 8.0 (API 26) or newer. There is no account and no server: the
+ledger lives in a local SQLite database on the phone, and the app requests no
+network permission. Use **Settings → Backup & export** to save a JSON backup
+somewhere you own.
+
+### Build from source (optional)
+
+The app lives in `packages/android/`. Build with JDK 21 and the Android SDK
+(platform 36, build-tools 36.0.0). No Node, no Docker, no server:
 
 ```bash
 git clone https://github.com/Hmzbo/takalif.git
@@ -105,6 +115,10 @@ cd takalif/packages/android
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Install
 it with `adb install -r app/build/outputs/apk/debug/app-debug.apk` or copy it to
 the phone. CI runs the same tests and uploads the debug APK as a build artifact.
+
+Release builds are signed and published by the tag-triggered workflow; see
+[`docs/releasing.md`](docs/releasing.md) for signing setup and how to cut a
+release.
 
 ### Previous release: `v0.1.0` (server era, frozen)
 
@@ -143,8 +157,9 @@ Kotlin and Jetpack Compose over a Room database on the device. The domain core
 (ledger, generator, statistics), all five screens (Today, Calendar, Tasks, Stats,
 Settings), local reminder notifications and backup/export are in place; the
 server-era TypeScript line was frozen at `v0.1.0` and removed from `main`
-(see [`docs/mobile-overhaul-plan.md`](docs/mobile-overhaul-plan.md)). Still
-ahead: a signed release APK.
+(see [`docs/mobile-overhaul-plan.md`](docs/mobile-overhaul-plan.md)). Signed
+releases are built by the tag-triggered workflow and published on the
+[releases page](https://github.com/Hmzbo/takalif/releases).
 
 Built as a personal tool first, released openly in the hope it is useful to
 someone else.
@@ -163,6 +178,7 @@ model, and the reasoning behind each decision:
 - [`docs/data-model.md`](docs/data-model.md) — entities, schema, and the invariants that protect your data
 - [`docs/statistics.md`](docs/statistics.md) — the adherence formulas, worked through
 - [`docs/calendars.md`](docs/calendars.md) — recurrence and Gregorian + Hijri support
+- [`docs/releasing.md`](docs/releasing.md) — signing setup and cutting a release APK
 - [`docs/adr/`](docs/adr/index.md) — architecture decision records
 
 ---
