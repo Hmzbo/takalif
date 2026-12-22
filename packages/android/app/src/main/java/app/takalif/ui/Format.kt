@@ -5,6 +5,8 @@ import app.takalif.core.Calendars
 import app.takalif.core.Dates
 import app.takalif.core.OccurrenceCounts
 import app.takalif.core.Settings
+import app.takalif.core.Timezones
+import app.takalif.core.calendarMonthName
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -41,20 +43,34 @@ fun formatDateLong(date: String): String {
     return "$dow, ${d.dayOfMonth} $month ${d.year}"
 }
 
+/** `"2026-10-04"` → `"4 Oct 2026"` for picker fields and leave ranges. */
+fun formatDateMedium(date: String): String {
+    val d = Dates.parseDate(date)
+    val month = d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+    return "${d.dayOfMonth} $month ${d.year}"
+}
+
 /** Add (or subtract) whole days from a civil date. */
 fun shiftDate(date: String, days: Int): String = Dates.addDays(date, days)
 
-private val HIJRI_MONTHS = listOf(
-    "Muharram", "Safar", "Rabi' I", "Rabi' II",
-    "Jumada I", "Jumada II", "Rajab", "Sha'ban",
-    "Ramadan", "Shawwal", "Dhu al-Qa'dah", "Dhu al-Hijjah",
-)
+/** Format an `HH:MM` wall-clock value for display; falls back to the raw value. */
+fun formatTimeLabel(value: String, is24Hour: Boolean): String {
+    val (hour, minute) = runCatching { Timezones.parseTime(value) }.getOrNull() ?: return value
+    if (is24Hour) return String.format(Locale.US, "%02d:%02d", hour, minute)
+    val hour12 = when {
+        hour == 0 -> 12
+        hour > 12 -> hour - 12
+        else -> hour
+    }
+    val suffix = if (hour < 12) "AM" else "PM"
+    return String.format(Locale.US, "%d:%02d %s", hour12, minute, suffix)
+}
 
 /** Render a date in a Hijri calendar, e.g. `21 Rabi' II 1448`. */
 fun formatHijriDate(date: String, calendar: CalendarKind): String? {
     if (calendar == CalendarKind.GREGORIAN) return null
     val h = runCatching { Calendars.toHijri(date, calendar) }.getOrNull() ?: return null
-    val month = HIJRI_MONTHS.getOrElse(h.month - 1) { "month ${h.month}" }
+    val month = calendarMonthName(h.month, calendar)
     return "${h.day} $month ${h.year}"
 }
 

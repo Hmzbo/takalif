@@ -125,20 +125,17 @@ fun SettingsScreen(
 
         // ---- General -------------------------------------------------------
         Text("General", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
+        TimezoneField(
             value = timezone,
             onValueChange = { timezone = it },
-            label = { Text("Timezone") },
-            supportingText = { Text("IANA zone, e.g. Europe/Warsaw. Auto-detected on first launch.") },
-            singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        TimeField(
+            label = "Day rollover",
             value = dayRollover,
             onValueChange = { dayRollover = it },
-            label = { Text("Day rollover (HH:MM)") },
-            supportingText = { Text("A day labelled D stays open until this time on D+1. Without it, everything done after dinner counts as missed.") },
-            singleLine = true,
+            supportingText = "A day labelled D stays open until this time on D+1. Without it, everything done after dinner counts as missed.",
+            clearable = false,
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -295,7 +292,7 @@ fun SettingsScreen(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "${period.startDate} → ${period.endDate}",
+                            "${formatDateMedium(period.startDate)} → ${formatDateMedium(period.endDate)}",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         if (!period.reason.isNullOrBlank()) {
@@ -314,7 +311,12 @@ fun SettingsScreen(
             }
         }
 
-        DateField(label = "From", value = skStart, onValueChange = { skStart = it })
+        DateField(
+            label = "From",
+            value = skStart,
+            onValueChange = { skStart = it },
+            supportingText = "Leave To empty to mark a single day.",
+        )
         DateField(label = "To", value = skEnd, onValueChange = { skEnd = it })
         OutlinedTextField(
             value = skReason,
@@ -374,7 +376,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("Remove time away?") },
-            text = { Text("${period.startDate} → ${period.endDate} will count toward adherence again.") },
+            text = { Text("${formatDateMedium(period.startDate)} → ${formatDateMedium(period.endDate)} will count toward adherence again.") },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
