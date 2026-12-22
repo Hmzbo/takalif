@@ -1,6 +1,6 @@
 # ADR 0008 — Container packaging: one image, one process, one volume
 
-**Status:** Accepted
+**Status:** Superseded by [ADR 0020](0020-edge-only-android-app.md)
 
 ---
 

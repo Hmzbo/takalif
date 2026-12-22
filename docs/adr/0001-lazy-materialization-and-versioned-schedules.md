@@ -46,7 +46,7 @@ horizon.
   there are 21 `pending` rows. Something must sweep them, and a holiday becomes a
   100% failure month unless a skip concept is bolted on.
 - Also requires a scheduler to keep generating the future, which needs a place to
-  run and a story for a server that was down.
+  run and a story for when that host is down.
 
 ### 2. No materialization; expand on read
 
@@ -87,4 +87,5 @@ This is precisely the bug that quota-based habit trackers have structurally.
 > only future pending rows were inserted or withdrawn.
 
 If that test passes, the decision is proven. It lives in
-`packages/core/test/generator.test.ts`.
+`packages/android/app/src/test/java/app/takalif/core/GeneratorTest.kt`
+(`moneyTestDoesNotReinterpretPastOccurrencesWhenLoosened`).

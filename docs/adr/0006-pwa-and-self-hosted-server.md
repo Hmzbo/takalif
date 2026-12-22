@@ -1,6 +1,6 @@
 # ADR 0006 — PWA client, self-hosted server as source of truth
 
-**Status:** Accepted
+**Status:** Superseded by [ADR 0020](0020-edge-only-android-app.md)
 
 ---
 

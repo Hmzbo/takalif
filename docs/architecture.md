@@ -218,8 +218,8 @@ cd packages/android
 
 The debug APK is written to
 `packages/android/app/build/outputs/apk/debug/app-debug.apk` and installs with
-`adb install` or by copying it to the device. CI runs the same tests and
-uploads the debug APK as an artifact.
+`adb install` or by copying it to the device. CI runs the same tests, assembles
+debug and unsigned release builds, and uploads the debug APK as an artifact.
 
 The frozen `v0.1.0` release (Docker server, PWA, Windows desktop app, Android
 companion) lives at the `v0.1.0` tag; its code and documentation are preserved
