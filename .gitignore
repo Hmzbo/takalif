@@ -1,36 +1,31 @@
-node_modules/
-dist/
+# Gradle / Android build outputs
+.gradle/
 build/
-coverage/
-*.tsbuildinfo
+local.properties
+*.apk
+*.aab
+*.iml
+.idea/
+
+# Local environment
 .env
 .env.local
-# Server-era local database dirs (anchored: a bare `data/` also ignored the
-# Kotlin source package app/takalif/data under packages/android).
+
+# Local database copies. `/data/` is the old server-era runtime directory;
+# anchored so it does not also hide app/takalif/data in the Android sources.
 /data/
-packages/server/data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+# Stale local dependency trees from the frozen TypeScript line.
+node_modules/
+
 .DS_Store
-.vite/
 
 # Local working document: the roadmap for the maintainer. Not project
 # documentation, so it is deliberately not tracked.
 Plan.md
 
-# Tauri desktop: assembled per-platform payload (stock Node runtime, ~85 MB)
-# and Rust build output. Rebuilt via fetch-sidecar / tauri build.
-packages/desktop/sidecar-build/
-packages/desktop/src-tauri/binaries/
-packages/desktop/src-tauri/target/
-packages/desktop/src-tauri/gen/
-
 # Agent review reports: process artifacts, not project documentation.
 review-reports/
-
-# Capacitor/Ionic regenerables: `cap sync` and Gradle recreate these from
-# tracked sources on every build. Never commit them.
-packages/companion/android/.gradle/
-packages/companion/android/app/src/main/assets/
-packages/companion/android/capacitor-cordova-android-plugins/

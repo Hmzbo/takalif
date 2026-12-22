@@ -35,6 +35,9 @@ interface RuleDao {
 
     @Query("UPDATE rules SET active = 0, updated_at = :ts WHERE id = :id")
     suspend fun archive(id: String, ts: String)
+
+    @Query("DELETE FROM rules")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -47,6 +50,9 @@ interface RuleVersionDao {
 
     @Insert
     suspend fun insert(entity: RuleVersionEntity)
+
+    @Query("DELETE FROM rule_versions")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -69,10 +75,16 @@ interface OccurrenceDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(entity: OccurrenceEntity): Long
 
+    /** Restore path: the document was validated, duplicates must fail loudly. */
+    @Insert
+    suspend fun insert(entity: OccurrenceEntity)
+
+    @Query("DELETE FROM occurrences")
+    suspend fun deleteAll()
+
     /**
      * Pending guard + COALESCE: terminal rows are frozen, and a user note is
-     * preserved when the update carries none (a sweep, for instance) — the
-     * exact semantics of the server's `applyPlanToDb`.
+     * preserved when the update carries none (a sweep, for instance).
      */
     @Query(
         "UPDATE occurrences SET status = :status, note = COALESCE(:note, note), updated_at = :ts " +
@@ -150,6 +162,9 @@ interface SkipPeriodDao {
 
     @Query("DELETE FROM skip_periods WHERE id = :id")
     suspend fun delete(id: String): Int
+
+    @Query("DELETE FROM skip_periods")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -159,4 +174,7 @@ interface ExceptionDao {
 
     @Insert
     suspend fun insert(entity: ExceptionEntity)
+
+    @Query("DELETE FROM exceptions")
+    suspend fun deleteAll()
 }

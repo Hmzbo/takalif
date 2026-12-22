@@ -3,7 +3,8 @@ package app.takalif.core
 import java.time.Instant
 
 /**
- * The occurrence planner — Kotlin port of `packages/core/src/generator.ts`.
+ * The occurrence planner. Ported from the TypeScript core frozen at tag
+ * `v0.1.0`.
  *
  * Pure: reads state, returns a plan, touches nothing. The caller applies
  * `toInsert` / `toUpdate` / `toDelete` / `sweep` in one transaction.

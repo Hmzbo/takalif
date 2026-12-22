@@ -1,7 +1,8 @@
 package app.takalif.core
 
 /**
- * Calendar conversions — Kotlin port of `packages/core/src/calendars.ts`.
+ * Calendar conversions. Ported from the TypeScript core frozen at tag
+ * `v0.1.0`.
  *
  * Supports Gregorian and the Islamic (Hijri) variants. Unlike the TypeScript
  * original (which leans on `Intl`), this implementation is pure arithmetic:

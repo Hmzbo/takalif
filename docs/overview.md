@@ -1,7 +1,8 @@
 # Overview
 
 Takalif tracks **recurring commitments** and measures **how faithfully you kept
-them over time**.
+them over time**. It is a native Android app that runs entirely on the phone,
+offline; there is no server, no account and no network permission.
 
 It answers questions that other categories of software cannot:
 
@@ -91,8 +92,8 @@ Takalif holds both at once.
 2. **Be honest with the user.** Adherence is reported plainly, including
    failures, but failures are never the headline. The skipped count is always
    visible so no number can be read as better than it is.
-3. **Be genuinely easy to install.** One installer, one command, one SQLite
-   file, no account.
+3. **Be genuinely easy to install.** One APK on the phone, no account, no server
+   to run, no external services.
 4. **Be usable by a person who does not use the Gregorian calendar as their
    primary one.** See [calendars](calendars.md).
 5. **Interoperate.** CalDAV `VTODO` with `RRULE`, plus JSON and CSV export. Your
@@ -106,6 +107,8 @@ possible.
 - **Not a calendar.** No meetings, no events, no one-time tasks.
 - **Not a quota system.** "3x per week" is not a schedule and is unsupported.
 - **Not multi-user.** No auth, no accounts, no sharing.
+- **Not a server or sync service.** One phone, one ledger, fully offline;
+  backups are how data moves between devices.
 - **Not a time tracker.** We do not measure duration.
 - **Not gamified.** No badges, no XP, no default streaks.
 - **Not a notes app.**

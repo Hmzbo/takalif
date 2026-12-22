@@ -51,8 +51,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Settings: device preferences (timezone — auto-detected on first launch —
- * rollover, default calendar, window bounds) and Time away (skip periods).
- * Notifications (local) and Data backup/export land in Phases 4–5.
+ * rollover, default calendar, window bounds), Time away (skip periods),
+ * local reminder status and Backup & export.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -362,6 +362,10 @@ fun SettingsScreen(
             enabled = !skipBusy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (skipBusy) "Adding…" else "Add time away") }
+
+        Spacer(Modifier.height(24.dp))
+
+        BackupSection(repo = repo, onMutated = onMutated)
 
         Spacer(Modifier.height(24.dp))
     }

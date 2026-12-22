@@ -3,7 +3,7 @@ package app.takalif.core
 import java.time.Instant
 
 /**
- * Statistics — Kotlin port of `packages/core/src/stats.ts`.
+ * Statistics. Ported from the TypeScript core frozen at tag `v0.1.0`.
  *
  * Adherence is `done / (done + missed)`: skipped days leave the denominator
  * (a holiday is not a failure), pending days are not elapsed yet, and with

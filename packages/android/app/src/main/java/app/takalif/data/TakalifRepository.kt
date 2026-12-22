@@ -1,6 +1,8 @@
 package app.takalif.data
 
 import androidx.room.withTransaction
+import app.takalif.core.BackupDocument
+import app.takalif.core.BackupInput
 import app.takalif.core.CalendarKind
 import app.takalif.core.DEFAULT_SETTINGS
 import app.takalif.core.FailedRule
@@ -12,6 +14,7 @@ import app.takalif.core.MAX_WINDOW_DAYS
 import app.takalif.core.Occurrence
 import app.takalif.core.OccurrenceStatus
 import app.takalif.core.PeriodReport
+import app.takalif.core.RestoreCounts
 import app.takalif.core.Rule
 import app.takalif.core.RuleException
 import app.takalif.core.RuleSummaryRef
@@ -19,6 +22,7 @@ import app.takalif.core.RuleVersion
 import app.takalif.core.Settings
 import app.takalif.core.SkipPeriod
 import app.takalif.core.Timezones
+import app.takalif.core.buildBackup
 import app.takalif.core.buildReport
 import app.takalif.core.generatePlan
 import app.takalif.core.safeWindowDays
@@ -27,13 +31,13 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * The on-device repository — Kotlin port of `packages/server/src/repo.ts`
- * plus the route-level `sync()` behaviour (every ledger operation runs the
- * generator first) and the route-level validation (app.ts).
+ * The on-device repository. Combines the persisted-state logic of the former
+ * server's repository with its per-request materialisation and input
+ * validation, since there is no network boundary anymore.
  *
- * The server's "one writer, one SQLite file" becomes "one device, one SQLite
- * file": there is no network, no auth, no pairing. All SQL stays in the DAOs;
- * this class owns transactions, domain mapping and the invariants:
+ * One device, one SQLite file: there is no network, no auth, no pairing. All
+ * SQL stays in the DAOs; this class owns transactions, domain mapping and the
+ * invariants:
  *  - terminal occurrences are frozen (SQL `status = 'pending'` guards)
  *  - nothing exists before `rules.createdDate`
  *  - schedule edits open a new version, never rewrite old ones
@@ -210,14 +214,104 @@ class TakalifRepository(
     suspend fun exceptions(): List<RuleException> = exceptionDao.all().map { it.toDomain() }
 
     // ---------------------------------------------------------------------
+    // Backup / restore
+    // ---------------------------------------------------------------------
+
+    /** Everything the user owns, ready to serialise with `backupToJson`. */
+    suspend fun exportBackup(now: Instant = clock()): BackupDocument = buildBackup(
+        BackupInput(
+            settings = settings(),
+            rules = rules(includeArchived = true),
+            ruleVersions = versions(),
+            occurrences = allOccurrences(),
+            skipPeriods = skipPeriods(),
+            exceptions = exceptions(),
+        ),
+        now = now,
+    )
+
+    /**
+     * Replace the entire dataset with a validated backup, atomically.
+     * Validation runs in `parseBackupDocument` before this call, and the
+     * delete + insert runs in one transaction, so a failure leaves the
+     * previous dataset intact. Restore is an explicit user action, which is
+     * why it may write terminal rows the generator never would. Reminder
+     * bookkeeping is reset: it records that *this* device already showed a
+     * notification, not ledger state.
+     */
+    suspend fun restoreBackup(doc: BackupDocument): RestoreCounts {
+        val ts = clock().toString()
+        val restoredSettings = doc.settings.copy(
+            lookbackDays = safeWindowDays(doc.settings.lookbackDays, DEFAULT_SETTINGS.lookbackDays),
+            lookaheadDays = safeWindowDays(doc.settings.lookaheadDays, DEFAULT_SETTINGS.lookaheadDays),
+        )
+        val counts = db.withTransaction {
+            occurrenceDao.deleteAll()
+            exceptionDao.deleteAll()
+            versionDao.deleteAll()
+            skipPeriodDao.deleteAll()
+            ruleDao.deleteAll()
+
+            for (r in doc.rules) ruleDao.insert(r.toEntity())
+            for (v in doc.ruleVersions) versionDao.insert(v.toEntity())
+            for (o in doc.occurrences) {
+                occurrenceDao.insert(
+                    OccurrenceEntity(
+                        id = o.id,
+                        ruleId = o.ruleId,
+                        ruleVersion = o.ruleVersion,
+                        scheduledDate = o.scheduledDate,
+                        dueTime = o.dueTime,
+                        status = o.status.toString(),
+                        completedAt = o.completedAt,
+                        note = o.note,
+                        remindedAt = null,
+                        createdAt = o.createdAt ?: ts,
+                        updatedAt = o.updatedAt ?: ts,
+                    ),
+                )
+            }
+            for (s in doc.skipPeriods) {
+                skipPeriodDao.insert(
+                    SkipPeriodEntity(
+                        id = s.id,
+                        startDate = s.startDate,
+                        endDate = s.endDate,
+                        reason = s.reason,
+                        createdAt = s.createdAt ?: ts,
+                    ),
+                )
+            }
+            for (e in doc.exceptions) {
+                exceptionDao.insert(
+                    ExceptionEntity(
+                        id = e.id ?: idGenerator(),
+                        ruleId = e.ruleId,
+                        date = e.date,
+                    ),
+                )
+            }
+            settingsDao.upsert(restoredSettings.toEntity())
+            RestoreCounts(
+                rules = doc.rules.size,
+                ruleVersions = doc.ruleVersions.size,
+                occurrences = doc.occurrences.size,
+                skipPeriods = doc.skipPeriods.size,
+                exceptions = doc.exceptions.size,
+            )
+        }
+        materialize()
+        return counts
+    }
+
+    // ---------------------------------------------------------------------
     // The generator, applied to Room
     // ---------------------------------------------------------------------
 
     /**
-     * Run the generator and persist its plan in a single transaction.
-     * Mirrors `materialize` in repo.ts: the plan is computed from committed
-     * state and applied atomically, so a reader never observes a half-
-     * materialised window.
+     * Run the generator and persist its plan in a single transaction. The
+     * plan is computed from committed state and applied atomically, so a
+     * reader never observes a half-materialised window.
      */
     suspend fun materialize(): GeneratorPlan = db.withTransaction {
         val now = clock()
@@ -287,9 +381,8 @@ class TakalifRepository(
 
     /**
      * Persist settings after sanitising + validating them. Window bounds are
-     * clamped (safeWindowDays) as the server's `sanitiseSettings` did; bad
-     * timezone / rollover / calendar values are rejected loudly because this
-     * is the UI's own input, not an HTTP body.
+     * clamped (safeWindowDays); bad timezone / rollover / calendar values are
+     * rejected loudly because this is the UI's own input, not untrusted data.
      */
     suspend fun updateSettings(next: Settings): Settings {
         validateSettings(next)
@@ -664,7 +757,7 @@ class TakalifRepository(
     }
 
     // ---------------------------------------------------------------------
-    // Validation helpers (mirror app.ts)
+    // Validation helpers
     // ---------------------------------------------------------------------
 
     private fun requireTitle(raw: String): String {
@@ -754,6 +847,16 @@ private fun Rule.toEntity(): RuleEntity = RuleEntity(
 )
 
 private fun RuleVersionEntity.toDomain(): RuleVersion = RuleVersion(
+    id = id,
+    ruleId = ruleId,
+    version = version,
+    rrule = rrule,
+    dtstartDate = dtstartDate,
+    effectiveFrom = effectiveFrom,
+    createdAt = createdAt,
+)
+
+private fun RuleVersion.toEntity(): RuleVersionEntity = RuleVersionEntity(
     id = id,
     ruleId = ruleId,
     version = version,

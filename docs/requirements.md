@@ -23,8 +23,8 @@
 - **R2.1** The application materialises expected occurrences for every active
   rule over a bounded window around today.
 - **R2.2** The user can mark an occurrence done, missed, or skipped, reassign
-  it between those while its day is still open, or reset a settled
-  occurrence back to pending.
+  it between those while its day is still open, or reset it back to pending
+  while its day is still open.
 - **R2.3** An occurrence can carry a note.
 - **R2.4** Settled occurrences (`done`, `missed`, `skipped`) are never modified
   automatically. Explicit user actions may reassign them while the day is
@@ -72,13 +72,15 @@
   are interpreted in the rule's own calendar.
 - **R5.5** Hijri month lengths vary (29 or 30 days). An anchor on a day that does
   not exist in a given month is skipped, not clamped.
-- **R5.6** The client renders correctly under right-to-left layout.
+- **R5.6** The app renders correctly under right-to-left layout.
 
 ### 1.6 Recovery
 
 - **R6.1** When the number of occurrences swept in a single pass exceeds a
-  threshold, the API surfaces a recovery prompt offering to mark them all
-  missed, skip them, or review them individually.
+  threshold, the app surfaces a recovery prompt reporting the gap, with a
+  one-action offer to excuse the whole span as time away; the rows are
+  otherwise recorded as `missed`, and individual days remain reviewable on
+  Today.
 
 ### 1.7 Interoperability
 
@@ -89,24 +91,13 @@
 
 ### 1.8 Reminders
 
-- **R8.1** Web Push notifications for due occurrences.
-- **R8.2** Reminders are scheduled server-side, so they fire without the client
-  being open.
-- **R8.3** An ntfy fallback exists because desktop push requires the browser to
-  be running. Email remains a listed destination for a later fallback.
-
-### 1.9 Pairing and companion access
-
-- **R9.1** API calls from off the machine require a pairing bearer token on
-  every route except `/api/health`. Loopback callers never need it.
-- **R9.2** A loopback-only pairing endpoint reports the machine's LAN address
-  and the token, for the companion's QR setup. It never answers off-machine.
-- **R9.3** The token comes from `TAKALIF_TOKEN` or a persisted file beside the
-  database, so pairing survives restarts.
-- **R9.4** A loopback-only rotation endpoint replaces the code on demand;
-  previously issued codes stop working at once. Rotation is refused while the
-  token is pinned by `TAKALIF_TOKEN`, which would otherwise resurrect the old
-  code on the next boot.
+- **R8.1** Local Android notifications for due occurrences.
+- **R8.2** Reminders are scheduled on-device with Android alarms, so they fire
+  without the app being open and are rescheduled after reboot, rule edits and
+  settings changes.
+- **R8.3** Reminders are local only: no web push, no server tick, no account. An
+  optional outbound channel (ntfy) remains future work; email stays a listed
+  future fallback.
 
 ---
 
@@ -120,17 +111,16 @@
   performs no work.
 - **NF4. Fault isolation.** One malformed rule must not prevent the rest of the
   ledger from being materialised.
-- **NF5. Single-user.** No authentication, no user table. Designed for a person
-  running their own instance. API access from off the machine additionally
-  requires the pairing bearer token; loopback stays open.
-- **NF6. Trivial installation.** One installer (desktop app), one
-  `docker compose up`, or from source; SQLite only; no external services
-  required.
+- **NF5. Single-user, single-device.** No authentication, no user table, no
+  account, no network permission. One writer on the phone that holds the ledger.
+- **NF6. Trivial installation.** One APK; no server, no command to run, no
+  external services; SQLite on device only.
 - **NF7. Testability.** The domain core is pure — no I/O, no framework — so that
   the generator and statistics are testable exhaustively without a database.
 - **NF8. No fabricated history.** Nothing is materialised before the date a rule
   was created.
-- **NF9. Privacy.** All data lives on the user's own server. No telemetry.
+- **NF9. Privacy.** All data lives on the device. No telemetry, no network
+  calls; backup files go only where the user chooses.
 
 ---
 

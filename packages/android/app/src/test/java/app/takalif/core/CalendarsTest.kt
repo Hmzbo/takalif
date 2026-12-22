@@ -4,7 +4,7 @@ import org.junit.Test
 import org.junit.Assert.*
 
 /**
- * Ported golden cases from `packages/core/test/calendars.test.ts`.
+ * Ported golden cases from the TypeScript core test suite (tag `v0.1.0`).
  * These values were verified against ICU when the TypeScript original was
  * built; the Kotlin implementation (arithmetic + embedded Umm al-Qura table)
  * must reproduce them exactly.

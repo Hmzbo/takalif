@@ -4,7 +4,8 @@ import java.time.DayOfWeek
 import java.time.LocalDate as JLocalDate
 
 /**
- * Recurrence expansion — Kotlin port of `packages/core/src/rrule.ts`.
+ * Recurrence expansion. Ported from the TypeScript core frozen at tag
+ * `v0.1.0`.
  *
  * This is the ONLY file that knows recurrence syntax. The TypeScript core
  * delegated parsing/expansion to the `rrule` npm package; in Kotlin the

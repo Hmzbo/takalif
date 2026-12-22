@@ -10,8 +10,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Display formatting — port of the web's `format.ts` and the Hijri label
- * helpers, on java.time.
+ * Display formatting, including the Hijri label helpers, on `java.time`.
  */
 
 /** `0.667` → `"67%"`. `null` (nothing elapsed) renders as an em dash, never `0%`. */
