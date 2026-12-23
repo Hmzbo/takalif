@@ -91,6 +91,7 @@ fun TakalifApp(
     val onMutated = { refreshToken += 1 }
 
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
         bottomBar = {
             NavigationBar {
                 Tab.entries.forEach { item ->

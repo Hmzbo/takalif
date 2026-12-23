@@ -56,7 +56,7 @@ input → output rather than through a stack of mocks.
 | `ApplyPlan.kt` | Pure plan application, used by tests |
 | `Stats.kt` | Adherence, streaks, trends, reports |
 | `Interop.kt` | Backup validation, CSV ledger, VTODO schedules |
-| `RruleText.kt` | Presets and RRULE text for the task form |
+| `RruleText.kt` | Presets, structured schedule builder and RRULE text for the task form |
 
 ### `data/` — persistence and repository
 

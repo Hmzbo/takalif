@@ -36,10 +36,35 @@ class FormatTest {
         assertEquals("Thu 1 Jan", formatDayLabel("2026-01-01"))
     }
 
+    @Test fun mediumDateLabelsIncludeYear() {
+        assertEquals("4 Oct 2026", formatDateMedium("2026-10-04"))
+        assertEquals("1 Jan 2026", formatDateMedium("2026-01-01"))
+    }
+
+    @Test fun formatsTimesIn24And12HourClocks() {
+        assertEquals("09:05", formatTimeLabel("09:05", is24Hour = true))
+        assertEquals("00:05", formatTimeLabel("00:05", is24Hour = true))
+        assertEquals("9:05 AM", formatTimeLabel("09:05", is24Hour = false))
+        assertEquals("12:05 AM", formatTimeLabel("00:05", is24Hour = false))
+        assertEquals("1:05 PM", formatTimeLabel("13:05", is24Hour = false))
+        assertEquals("12:00 PM", formatTimeLabel("12:00", is24Hour = false))
+        assertEquals("bad", formatTimeLabel("bad", is24Hour = true))
+    }
+
     @Test fun shiftDateCrossesBoundaries() {
         assertEquals("2026-10-03", shiftDate("2026-10-04", -1))
         assertEquals("2026-10-05", shiftDate("2026-10-04", 1))
         assertEquals("2025-12-31", shiftDate("2026-01-01", -1))
+    }
+
+    @Test fun timezoneLabelsAreReadable() {
+        assertEquals("Warsaw", timezoneCity("Europe/Warsaw"))
+        assertEquals("New York", timezoneCity("America/New_York"))
+        assertEquals("Europe", timezoneRegion("Europe/Warsaw"))
+        assertEquals("", timezoneRegion("UTC"))
+        val winter = java.time.Instant.parse("2026-01-15T12:00:00Z")
+        assertEquals("UTC+01:00", timezoneOffsetLabel("Europe/Warsaw", winter))
+        assertEquals("UTC", timezoneOffsetLabel("UTC", winter))
     }
 
     @Test fun hijriFormattingUsesTransliteratedMonthNames() {

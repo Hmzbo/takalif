@@ -1,42 +1,61 @@
 package app.takalif.ui
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.takalif.core.Dates
 import app.takalif.core.OccurrenceStatus
+import app.takalif.core.Timezones
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.Locale
 
 fun statusColor(status: OccurrenceStatus): Color = when (status) {
     OccurrenceStatus.PENDING -> StatusColors.Pending
@@ -89,7 +108,69 @@ fun StatusChip(
     }
 }
 
-/** A date field backed by the Material 3 date picker; the text stays editable. */
+/**
+ * A read-only, tappable field that opens a picker. Replaces free-text entry
+ * for dates, times and timezones while keeping the outlined Material field look.
+ */
+@Composable
+fun PickerField(
+    label: String,
+    value: String,
+    placeholder: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    supportingText: String? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+) {
+    Column(modifier) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(4.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = value.ifBlank { placeholder },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (value.isBlank()) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                }
+                trailingIcon?.invoke() ?: Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (supportingText != null) {
+            Text(
+                text = supportingText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+            )
+        }
+    }
+}
+
+/** A date picker field. Tapping opens the Material 3 calendar dialog. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DateField(
@@ -97,21 +178,26 @@ fun DateField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    placeholder: String = "Choose a date",
+    supportingText: String? = null,
 ) {
     var showPicker by remember { mutableStateOf(false) }
     val parsed = runCatching { Dates.parseDate(value) }.getOrNull()
+    val display = parsed?.let { formatDateMedium(it.toString()) } ?: value
 
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        placeholder = { Text("YYYY-MM-DD") },
-        singleLine = true,
-        modifier = modifier.fillMaxWidth(),
+    PickerField(
+        label = label,
+        value = display,
+        placeholder = placeholder,
+        onClick = { showPicker = true },
+        modifier = modifier,
+        supportingText = supportingText,
         trailingIcon = {
-            IconButton(onClick = { showPicker = true }) {
-                Icon(Icons.Default.DateRange, contentDescription = "Pick $label")
-            }
+            Icon(
+                Icons.Default.DateRange,
+                contentDescription = "Pick $label",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         },
     )
     if (showPicker) {
@@ -124,16 +210,19 @@ fun DateField(
         DatePickerDialog(
             onDismissRequest = { showPicker = false },
             confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { millis ->
-                        val picked = Instant.ofEpochMilli(millis)
-                            .atZone(ZoneOffset.UTC)
-                            .toLocalDate()
-                            .toString()
-                        onValueChange(picked)
-                    }
-                    showPicker = false
-                }) { Text("OK") }
+                TextButton(
+                    enabled = state.selectedDateMillis != null,
+                    onClick = {
+                        state.selectedDateMillis?.let { millis ->
+                            val picked = Instant.ofEpochMilli(millis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                                .toString()
+                            onValueChange(picked)
+                        }
+                        showPicker = false
+                    },
+                ) { Text("OK") }
             },
             dismissButton = {
                 TextButton(onClick = { showPicker = false }) { Text("Cancel") }
@@ -141,5 +230,200 @@ fun DateField(
         ) {
             DatePicker(state = state)
         }
+    }
+}
+
+/** A time picker field. Tapping opens a Material 3 clock dial dialog. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimeField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    supportingText: String? = null,
+    clearable: Boolean = true,
+) {
+    val context = LocalContext.current
+    val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
+    var showPicker by remember { mutableStateOf(false) }
+
+    PickerField(
+        label = label,
+        value = if (value.isBlank()) "" else formatTimeLabel(value, is24Hour),
+        placeholder = "Not set",
+        onClick = { showPicker = true },
+        modifier = modifier,
+        supportingText = supportingText,
+        trailingIcon = {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Pick $label",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+    )
+    if (showPicker) {
+        val initial = runCatching { Timezones.parseTime(value) }.getOrNull() ?: (9 to 0)
+        val state = rememberTimePickerState(
+            initialHour = initial.first,
+            initialMinute = initial.second,
+            is24Hour = is24Hour,
+        )
+        AlertDialog(
+            onDismissRequest = { showPicker = false },
+            title = { Text(label) },
+            text = {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TimePicker(state = state)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onValueChange(String.format(Locale.US, "%02d:%02d", state.hour, state.minute))
+                    showPicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                Row {
+                    if (clearable && value.isNotBlank()) {
+                        TextButton(onClick = {
+                            onValueChange("")
+                            showPicker = false
+                        }) { Text("Clear") }
+                    }
+                    TextButton(onClick = { showPicker = false }) { Text("Cancel") }
+                }
+            },
+        )
+    }
+}
+
+/** City part of an IANA zone id: `Europe/Warsaw` -> `Warsaw`. */
+fun timezoneCity(id: String): String = id.substringAfterLast('/').replace('_', ' ')
+
+/** Region part of an IANA zone id, or empty for a top-level zone like `UTC`. */
+fun timezoneRegion(id: String): String = id.substringBeforeLast('/', missingDelimiterValue = "")
+
+/** Current UTC offset label for a zone id, e.g. `UTC+01:00` or `UTC`. */
+fun timezoneOffsetLabel(id: String, at: Instant = Instant.now()): String {
+    val offset = runCatching { ZoneId.of(id).rules.getOffset(at) }.getOrNull() ?: return ""
+    return if (offset.totalSeconds == 0) "UTC" else "UTC${offset.id}"
+}
+
+/** A timezone picker field backed by a searchable list of IANA zones. */
+@Composable
+fun TimezoneField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    val zones = remember {
+        ZoneId.getAvailableZoneIds()
+            .filterNot { it.startsWith("SystemV/") }
+            .sorted()
+    }
+
+    PickerField(
+        label = "Timezone",
+        value = value.replace('_', ' '),
+        placeholder = "Choose a timezone",
+        onClick = { showPicker = true },
+        modifier = modifier,
+        supportingText = "Auto-detected from your device on first launch. Tap to choose another zone.",
+        trailingIcon = {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Change timezone",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+    )
+    if (showPicker) {
+        var query by remember { mutableStateOf("") }
+        val now = remember { Instant.now() }
+        val needle = query.trim().lowercase()
+        val filtered = remember(needle, zones) {
+            if (needle.isEmpty()) {
+                zones
+            } else {
+                zones.filter { id ->
+                    id.lowercase().contains(needle) ||
+                        timezoneCity(id).lowercase().contains(needle)
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showPicker = false },
+            title = { Text("Timezone") },
+            text = {
+                Column(Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search city or region") },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (filtered.isEmpty()) {
+                        Text(
+                            "No timezones match \"$query\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 16.dp),
+                        )
+                    } else {
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                            items(filtered, key = { it }) { id ->
+                                val region = timezoneRegion(id)
+                                val offset = timezoneOffsetLabel(id, now)
+                                val secondary = listOfNotNull(
+                                    region.takeIf { it.isNotBlank() },
+                                    offset.takeIf { it.isNotBlank() },
+                                ).joinToString(" · ")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onValueChange(id)
+                                            showPicker = false
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            timezoneCity(id),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                        )
+                                        if (secondary.isNotBlank()) {
+                                            Text(
+                                                secondary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    if (id == value) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPicker = false }) { Text("Close") }
+            },
+        )
     }
 }

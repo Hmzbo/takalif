@@ -108,6 +108,50 @@ class RruleTest {
         assertEquals(listOf("2026-01-15", "2026-07-15"), dates)
     }
 
+    @Test fun expandsMonthlyOnDaysExceptDecember() {
+        val rule = buildRRule(
+            ScheduleSpec(
+                kind = PresetKind.MONTHLY,
+                monthDays = setOf(12, 13, 14),
+                monthMode = MonthMode.EXCEPT,
+                selectedMonths = setOf(12),
+            ),
+        )
+        val dates = expandRRule(rule, "2026-01-01", "2026-01-01", "2026-12-31")
+        assertEquals(
+            listOf(
+                "2026-01-12", "2026-01-13", "2026-01-14",
+                "2026-11-12", "2026-11-13", "2026-11-14",
+            ),
+            listOf(dates.first(), dates[1], dates[2], dates[dates.size - 3], dates[dates.size - 2], dates.last()),
+        )
+        assertTrue(dates.none { it.startsWith("2026-12") })
+        assertEquals(33, dates.size)
+    }
+
+    @Test fun hijriRespectsByMonth() {
+        val calendar = CalendarKind.ISLAMIC_UMALQURA
+        val ramadan = expandRRule(
+            "FREQ=MONTHLY;BYMONTHDAY=13;BYMONTH=9",
+            "2026-01-01",
+            "2026-01-01",
+            "2027-12-31",
+            calendar,
+        )
+        assertTrue(ramadan.isNotEmpty())
+        assertTrue(ramadan.all { Calendars.toHijri(it, calendar).month == 9 })
+
+        val notRamadan = expandRRule(
+            "FREQ=MONTHLY;BYMONTHDAY=13;BYMONTH=1,2,3,4,5,6,7,8,10,11,12",
+            "2026-01-01",
+            "2026-01-01",
+            "2027-12-31",
+            calendar,
+        )
+        assertTrue(notRamadan.isNotEmpty())
+        assertTrue(notRamadan.none { Calendars.toHijri(it, calendar).month == 9 })
+    }
+
     @Test fun validatesRules() {
         assertTrue(validateRRule("FREQ=DAILY", "2026-01-01"))
         assertTrue(validateRRule("FREQ=WEEKLY;BYDAY=TU;INTERVAL=2", "2026-01-01"))

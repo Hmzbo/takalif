@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,18 +43,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.takalif.core.CalendarKind
 import app.takalif.core.PresetKind
 import app.takalif.core.Rule
-import app.takalif.core.WeekdayKey
-import app.takalif.core.WEEKDAYS_LIST
+import app.takalif.core.ScheduleSpec
 import app.takalif.core.buildRRule
 import app.takalif.core.describeRRule
-import app.takalif.core.parseMonthDays
+import app.takalif.core.parseScheduleSpec
+import app.takalif.core.scheduleIssue
 import app.takalif.core.validateRRule
 import app.takalif.data.CreateRuleInput
 import app.takalif.data.TakalifRepository
@@ -201,7 +198,7 @@ fun TasksScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            describeRRule(rule.rrule),
+                            describeRRule(rule.rrule, rule.calendar),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -257,7 +254,7 @@ private fun TaskCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    describeRRule(rule.rrule),
+                    describeRRule(rule.rrule, rule.calendar),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -317,30 +314,20 @@ private fun TaskForm(
     var trackStreak by remember(rule?.id) { mutableStateOf(rule?.trackStreak ?: false) }
     var effectiveFrom by remember(rule?.id) { mutableStateOf(initialToday) }
 
-    // Create-mode schedule builder.
-    var preset by remember(rule?.id) { mutableStateOf(PresetKind.DAILY) }
-    var days by remember(rule?.id) { mutableStateOf(emptySet<WeekdayKey>()) }
-    var monthDaysText by remember(rule?.id) { mutableStateOf("1") }
-    var intervalText by remember(rule?.id) { mutableStateOf("1") }
-    var customText by remember(rule?.id) { mutableStateOf("") }
-
-    // Edit-mode schedule starts read-only; the user opts into RRULE editing.
-    var editRrule by remember(rule?.id) { mutableStateOf(rule?.rrule ?: "FREQ=DAILY") }
-    var editingSchedule by remember(rule?.id) { mutableStateOf(false) }
-
-    val computedRrule: String = if (rule == null) {
-        if (preset == PresetKind.CUSTOM) {
-            customText.trim()
+    val initialSpec = remember(rule?.id) {
+        if (rule == null) {
+            ScheduleSpec(kind = PresetKind.DAILY)
         } else {
-            buildRRule(
-                kind = preset,
-                days = days.toList(),
-                monthDays = parseMonthDays(monthDaysText),
-                interval = intervalText.toIntOrNull() ?: 1,
-            )
+            parseScheduleSpec(rule.rrule)
+                ?: ScheduleSpec(kind = PresetKind.CUSTOM, custom = rule.rrule)
         }
+    }
+    var spec by remember(rule?.id) { mutableStateOf(initialSpec) }
+    val scheduleProblem = scheduleIssue(spec)
+    val computedRrule: String = if (rule != null && spec == initialSpec) {
+        rule.rrule
     } else {
-        editRrule.trim()
+        buildRRule(spec)
     }
 
     var error by remember { mutableStateOf<String?>(null) }
@@ -383,129 +370,43 @@ private fun TaskForm(
 
         // ---- Schedule ------------------------------------------------------
         Text("Schedule", style = MaterialTheme.typography.titleMedium)
-        if (rule == null) {
-            ChipRow {
-                PresetKind.entries.forEach { p ->
-                    FilterChip(
-                        selected = preset == p,
-                        onClick = { preset = p },
-                        label = { Text(p.label) },
-                    )
-                }
-            }
-            when (preset) {
-                PresetKind.WEEKLY -> {
-                    ChipRow {
-                        WEEKDAYS_LIST.forEach { day ->
-                            FilterChip(
-                                selected = day in days,
-                                onClick = {
-                                    days = if (day in days) days - day else days + day
-                                },
-                                label = { Text(day.label) },
-                            )
-                        }
-                    }
-                }
-                PresetKind.MONTHLY -> {
-                    OutlinedTextField(
-                        value = monthDaysText,
-                        onValueChange = { monthDaysText = it },
-                        label = { Text("Days of the month") },
-                        supportingText = { Text("Comma-separated, e.g. 1, 15. A day that does not exist is skipped, never moved.") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                else -> Unit
-            }
-            if (preset != PresetKind.CUSTOM && preset != PresetKind.WEEKDAYS) {
-                OutlinedTextField(
-                    value = intervalText,
-                    onValueChange = { intervalText = it.filter(Char::isDigit) },
-                    label = { Text("Every N (1 = every time)") },
-                    supportingText = { Text("2 means every second day, week or month.") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (preset == PresetKind.CUSTOM) {
-                OutlinedTextField(
-                    value = customText,
-                    onValueChange = { customText = it },
-                    label = { Text("RRULE") },
-                    placeholder = { Text("FREQ=WEEKLY;BYDAY=TU;INTERVAL=2") },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            val previewText = if (computedRrule.isNotEmpty() && validateRRule(computedRrule, dtstartDate)) {
-                describeRRule(computedRrule)
-            } else {
-                null
-            }
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                ),
-            ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        "Will create: $computedRrule",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (previewText != null) {
-                        Text(
-                            previewText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+        ScheduleEditor(
+            spec = spec,
+            onSpecChange = { spec = it },
+            calendar = calendar,
+            dtstart = dtstartDate,
+        )
+        val previewError = scheduleProblem ?: if (
+            computedRrule.isNotBlank() && !validateRRule(computedRrule, dtstartDate)
+        ) {
+            "That schedule is not valid."
         } else {
-            if (!editingSchedule) {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    ),
-                ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            editRrule,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            describeRRule(editRrule),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(
-                            onClick = { editingSchedule = true },
-                            contentPadding = PaddingValues(horizontal = 4.dp),
-                        ) { Text("Change schedule…") }
-                    }
-                }
-            } else {
-                OutlinedTextField(
-                    value = editRrule,
-                    onValueChange = { editRrule = it },
-                    label = { Text("RRULE") },
-                    supportingText = { Text("A bare RFC 5545 value, e.g. FREQ=WEEKLY;BYDAY=TU;INTERVAL=2.") },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            null
+        }
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            ),
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    describeRRule(editRrule),
-                    style = MaterialTheme.typography.bodySmall,
+                    "Repeats",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (previewError != null) {
+                    Text(
+                        previewError,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else {
+                    Text(
+                        describeRRule(computedRrule, calendar),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
         }
 
@@ -537,20 +438,17 @@ private fun TaskForm(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        OutlinedTextField(
+        TimeField(
+            label = "Due time",
             value = dueTime,
             onValueChange = { dueTime = it },
-            label = { Text("Due time (optional, HH:MM)") },
-            supportingText = { Text("When set, lateness becomes measurable.") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            supportingText = "Optional. When set, lateness becomes measurable.",
         )
-        OutlinedTextField(
+        TimeField(
+            label = "Remind me at",
             value = reminderTime,
             onValueChange = { reminderTime = it },
-            label = { Text("Remind me at (optional, HH:MM)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            supportingText = "Optional local notification time on the occurrence day.",
         )
         OutlinedTextField(
             value = category,
@@ -597,8 +495,13 @@ private fun TaskForm(
                         error = "A title is required."
                         return@Button
                     }
-                    if (computedRrule.isBlank()) {
-                        error = "A schedule is required."
+                    val problem = scheduleProblem ?: when {
+                        computedRrule.isBlank() -> "A schedule is required."
+                        !validateRRule(computedRrule, dtstartDate) -> "That schedule is not valid."
+                        else -> null
+                    }
+                    if (problem != null) {
+                        error = problem
                         return@Button
                     }
                     saving = true

@@ -12,7 +12,14 @@ item. Time away is never a task. The domain names below stay as code.
 
 ### Creating a rule
 
-A rule needs a title and an RRULE. Everything else is optional.
+A rule needs a title and a schedule. Everything else is optional. The schedule
+builder speaks plain language instead of RRULE syntax: pick **Every day**,
+**Weekdays**, **Weekly** or **Monthly**, tap the days on a grid (for example
+Monday and Friday, or the 12th, 13th and 14th), and optionally restrict the
+months — including skipping a month such as **every month except December**.
+The preview card shows the resulting schedule as a sentence before saving.
+Raw RFC 5545 RRULEs remain available under **Advanced** for power users and
+existing custom rules. Under the hood the examples are stored as:
 
 ```
 title       Workout
