@@ -1,5 +1,6 @@
 package app.takalif.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -40,15 +41,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.takalif.core.CalendarKind
+import app.takalif.core.MonthMode
 import app.takalif.core.PresetKind
 import app.takalif.core.Rule
 import app.takalif.core.ScheduleSpec
+import app.takalif.core.WeekdayKey
 import app.takalif.core.buildRRule
 import app.takalif.core.describeRRule
 import app.takalif.core.parseScheduleSpec
@@ -72,33 +78,17 @@ fun TasksScreen(
 ) {
     var rules by remember { mutableStateOf<List<Rule>?>(null) }
     var today by remember { mutableStateOf("") }
-    var creating by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<Rule?>(null) }
+    var defaultCalendar by remember { mutableStateOf(CalendarKind.GREGORIAN) }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmArchive by remember { mutableStateOf<Rule?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(refreshToken) {
         today = repo.today()
+        defaultCalendar = repo.settings().defaultCalendar
         rules = repo.rules(includeArchived = true)
-    }
-
-    if (creating || editing != null) {
-        TaskForm(
-            repo = repo,
-            rule = editing,
-            today = today,
-            onSaved = {
-                creating = false
-                editing = null
-                onMutated()
-            },
-            onCancel = {
-                creating = false
-                editing = null
-            },
-        )
-        return
     }
 
     val loaded = rules
@@ -106,6 +96,26 @@ fun TasksScreen(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
+        return
+    }
+
+    val editing = editingId?.let { id -> loaded.firstOrNull { it.id == id } }
+    if (creating || editing != null) {
+        TaskForm(
+            repo = repo,
+            rule = editing,
+            today = today,
+            defaultCalendar = defaultCalendar,
+            onSaved = {
+                creating = false
+                editingId = null
+                onMutated()
+            },
+            onCancel = {
+                creating = false
+                editingId = null
+            },
+        )
         return
     }
 
@@ -177,7 +187,7 @@ fun TasksScreen(
         active.forEach { rule ->
             TaskCard(
                 rule = rule,
-                onEdit = { editing = rule },
+                onEdit = { editingId = rule.id },
                 onArchive = { confirmArchive = rule },
             )
         }
@@ -300,19 +310,22 @@ private fun TaskForm(
     repo: TakalifRepository,
     rule: Rule?,
     today: String,
+    defaultCalendar: CalendarKind,
     onSaved: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val initialToday = today.ifEmpty { java.time.LocalDate.now().toString() }
-    var title by remember(rule?.id) { mutableStateOf(rule?.title ?: "") }
-    var description by remember(rule?.id) { mutableStateOf(rule?.description ?: "") }
-    var calendar by remember(rule?.id) { mutableStateOf(rule?.calendar ?: CalendarKind.GREGORIAN) }
-    var dtstartDate by remember(rule?.id) { mutableStateOf(rule?.dtstartDate ?: initialToday) }
-    var dueTime by remember(rule?.id) { mutableStateOf(rule?.dueTime ?: "") }
-    var reminderTime by remember(rule?.id) { mutableStateOf(rule?.reminderTime ?: "") }
-    var category by remember(rule?.id) { mutableStateOf(rule?.category ?: "") }
-    var trackStreak by remember(rule?.id) { mutableStateOf(rule?.trackStreak ?: false) }
-    var effectiveFrom by remember(rule?.id) { mutableStateOf(initialToday) }
+    var title by rememberSaveable(rule?.id) { mutableStateOf(rule?.title ?: "") }
+    var description by rememberSaveable(rule?.id) { mutableStateOf(rule?.description ?: "") }
+    var calendar by rememberSaveable(rule?.id) {
+        mutableStateOf(rule?.calendar ?: defaultCalendar)
+    }
+    var dtstartDate by rememberSaveable(rule?.id) { mutableStateOf(rule?.dtstartDate ?: initialToday) }
+    var dueTime by rememberSaveable(rule?.id) { mutableStateOf(rule?.dueTime ?: "") }
+    var reminderTime by rememberSaveable(rule?.id) { mutableStateOf(rule?.reminderTime ?: "") }
+    var category by rememberSaveable(rule?.id) { mutableStateOf(rule?.category ?: "") }
+    var trackStreak by rememberSaveable(rule?.id) { mutableStateOf(rule?.trackStreak ?: false) }
+    var effectiveFrom by rememberSaveable(rule?.id) { mutableStateOf(initialToday) }
 
     val initialSpec = remember(rule?.id) {
         if (rule == null) {
@@ -322,7 +335,9 @@ private fun TaskForm(
                 ?: ScheduleSpec(kind = PresetKind.CUSTOM, custom = rule.rrule)
         }
     }
-    var spec by remember(rule?.id) { mutableStateOf(initialSpec) }
+    var spec by rememberSaveable(rule?.id, stateSaver = ScheduleSpecSaver) {
+        mutableStateOf(initialSpec)
+    }
     val scheduleProblem = scheduleIssue(spec)
     val computedRrule: String = if (rule != null && spec == initialSpec) {
         rule.rrule
@@ -333,6 +348,8 @@ private fun TaskForm(
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    BackHandler(enabled = !saving) { onCancel() }
 
     Column(
         modifier = Modifier
@@ -576,3 +593,33 @@ private fun ChipRow(content: @Composable RowScope.() -> Unit) {
         content = content,
     )
 }
+
+/** Saves the schedule builder state across rotation/process death. */
+internal val ScheduleSpecSaver: Saver<ScheduleSpec, Any> = listSaver(
+    save = { spec ->
+        listOf(
+            spec.kind.name,
+            spec.days.joinToString(",") { it.name },
+            spec.monthDays.sorted().joinToString(","),
+            spec.monthMode.name,
+            spec.selectedMonths.sorted().joinToString(","),
+            spec.interval,
+            spec.custom,
+        )
+    },
+    restore = { saved ->
+        runCatching {
+            fun codes(value: String): List<String> =
+                value.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            ScheduleSpec(
+                kind = PresetKind.valueOf(saved[0] as String),
+                days = codes(saved[1] as String).map { WeekdayKey.valueOf(it) }.toSet(),
+                monthDays = codes(saved[2] as String).map { it.toInt() }.toSet(),
+                monthMode = MonthMode.valueOf(saved[3] as String),
+                selectedMonths = codes(saved[4] as String).map { it.toInt() }.toSet(),
+                interval = saved[5] as Int,
+                custom = saved[6] as String,
+            )
+        }.getOrNull()
+    },
+)

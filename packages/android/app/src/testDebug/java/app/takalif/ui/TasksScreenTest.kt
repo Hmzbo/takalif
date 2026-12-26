@@ -1,6 +1,7 @@
 package app.takalif.ui
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -8,8 +9,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import app.takalif.core.CalendarKind
 import app.takalif.data.TakalifDatabase
 import app.takalif.data.TakalifRepository
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -74,5 +77,26 @@ class TasksScreenTest {
         composeRule.onNodeWithText("Except these").performScrollTo().performClick()
         composeRule.onNodeWithText("December").performScrollTo().performClick()
         waitForText("Every month · 12th, 13th, 14th · except December")
+    }
+
+    @Test
+    fun newTaskUsesTheDefaultCalendarFromSettings() {
+        val repo = newRepo()
+        runBlocking {
+            repo.updateSettings(
+                repo.settings().copy(defaultCalendar = CalendarKind.ISLAMIC_UMALQURA),
+            )
+        }
+        composeRule.setContent {
+            TakalifTheme(dynamicColor = false) {
+                TasksScreen(repo = repo, refreshToken = 0, onMutated = {})
+            }
+        }
+        waitForText("New task")
+        composeRule.onNodeWithText("New task").performClick()
+        waitForText("Every day")
+        composeRule.onNodeWithText("Hijri · Umm al-Qura")
+            .performScrollTo()
+            .assertIsSelected()
     }
 }

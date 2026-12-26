@@ -87,9 +87,6 @@ ksp {
 dependencies {
     implementation "androidx.core:core-ktx:1.15.0"
     implementation "androidx.activity:activity-compose:1.9.3"
-    implementation "androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7"
-    implementation "androidx.lifecycle:lifecycle-runtime-compose:2.8.7"
-    implementation "androidx.navigation:navigation-compose:2.8.5"
 
     // Compose (Material 3)
     implementation platform("androidx.compose:compose-bom:2024.10.01")
@@ -106,9 +103,6 @@ dependencies {
 
     // RRULE expansion is implemented in app.takalif.core.Rrule (single seam,
     // zero dependencies) — see that file's header for the supported subset.
-
-    // Notifications
-    implementation "androidx.work:work-runtime-ktx:2.10.0"
 
     // Unit tests (pure core logic, no Android; Robolectric for Room/Compose)
     testImplementation "junit:junit:4.13.2"

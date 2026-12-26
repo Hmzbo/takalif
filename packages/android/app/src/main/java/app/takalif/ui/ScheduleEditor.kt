@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,7 +107,7 @@ fun ScheduleEditor(
                                 val next = if (day in spec.days) spec.days - day else spec.days + day
                                 onSpecChange(spec.copy(days = next))
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(48.dp),
                         )
                     }
                 }
@@ -117,29 +119,25 @@ fun ScheduleEditor(
             }
             PresetKind.MONTHLY -> {
                 Text("Days of the month", style = MaterialTheme.typography.labelLarge)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    (1..31).chunked(7).forEach { rowDays ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            rowDays.forEach { day ->
-                                ToggleCell(
-                                    label = day.toString(),
-                                    selected = day in spec.monthDays,
-                                    onClick = {
-                                        val next = if (day in spec.monthDays) {
-                                            spec.monthDays - day
-                                        } else {
-                                            spec.monthDays + day
-                                        }
-                                        onSpecChange(spec.copy(monthDays = next))
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            repeat(7 - rowDays.size) { Spacer(Modifier.weight(1f)) }
-                        }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    (1..31).forEach { day ->
+                        ToggleCell(
+                            label = day.toString(),
+                            selected = day in spec.monthDays,
+                            onClick = {
+                                val next = if (day in spec.monthDays) {
+                                    spec.monthDays - day
+                                } else {
+                                    spec.monthDays + day
+                                }
+                                onSpecChange(spec.copy(monthDays = next))
+                            },
+                            modifier = Modifier.size(48.dp),
+                        )
                     }
                 }
                 Text(
@@ -320,7 +318,7 @@ private fun ToggleCell(
 ) {
     val shape = RoundedCornerShape(10.dp)
     Surface(
-        modifier = modifier.height(44.dp),
+        modifier = modifier.heightIn(min = 48.dp),
         shape = shape,
         color = if (selected) {
             MaterialTheme.colorScheme.primaryContainer

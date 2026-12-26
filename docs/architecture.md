@@ -92,7 +92,10 @@ permission is needed and the user chooses the destination.
 ## 3. Source of truth
 
 **The device.** Everything lives in the app's Room database (`takalif.sqlite`);
-there is no server and no network permission in the manifest.
+there is no server and no network permission in the manifest. Android Auto
+Backup and device-to-device transfer are disabled (`allowBackup="false"` plus
+extraction rules), so exporting a JSON backup is the only way data leaves the
+phone.
 
 Consequences:
 

@@ -12,6 +12,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -58,12 +59,46 @@ private val DarkColors = darkColorScheme(
     outlineVariant = Color(0xFF3F4944),
 )
 
-/** Status colours used by chips and calendar dots across screens. */
-object StatusColors {
-    val Done = Color(0xFF2E9E6B)
-    val Missed = Color(0xFFD64545)
-    val Skipped = Color(0xFFD89A2B)
-    val Pending = Color(0xFF8A9690)
+/**
+ * Semantic status colours used by chips, glyphs and calendar markers.
+ *
+ * Every tone is chosen to meet WCAG contrast on the matching theme background
+ * and on the 16% selected-chip tint (>= 4.5:1 in practice; locked by
+ * StatusPaletteTest). Shapes/labels always accompany colour.
+ */
+data class StatusPalette(
+    val done: Color,
+    val missed: Color,
+    val skipped: Color,
+    val pending: Color,
+) {
+    fun colorFor(status: app.takalif.core.OccurrenceStatus): Color = when (status) {
+        app.takalif.core.OccurrenceStatus.PENDING -> pending
+        app.takalif.core.OccurrenceStatus.DONE -> done
+        app.takalif.core.OccurrenceStatus.MISSED -> missed
+        app.takalif.core.OccurrenceStatus.SKIPPED -> skipped
+    }
+}
+
+internal val LightStatusPalette = StatusPalette(
+    done = Color(0xFF146C52),
+    missed = Color(0xFFB3261E),
+    skipped = Color(0xFF7A5200),
+    pending = Color(0xFF4F5E57),
+)
+
+internal val DarkStatusPalette = StatusPalette(
+    done = Color(0xFF7DD3A8),
+    missed = Color(0xFFFFB4AB),
+    skipped = Color(0xFFF2C46D),
+    pending = Color(0xFFB8C4BE),
+)
+
+/** Status colours for the active light/dark theme. */
+@Composable
+fun statusColor(status: app.takalif.core.OccurrenceStatus): Color {
+    val palette = if (isSystemInDarkTheme()) DarkStatusPalette else LightStatusPalette
+    return palette.colorFor(status)
 }
 
 @Composable
@@ -74,11 +109,13 @@ fun TakalifTheme(
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val view = LocalView.current
-    val colors = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> DarkColors
-        else -> LightColors
+    val colors = remember(dark, dynamicColor, context) {
+        when {
+            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            dark -> DarkColors
+            else -> LightColors
+        }
     }
     if (!view.isInEditMode) {
         SideEffect {

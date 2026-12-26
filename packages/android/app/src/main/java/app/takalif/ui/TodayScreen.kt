@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -52,12 +53,6 @@ import app.takalif.data.StatusChangeResult
 import app.takalif.data.TakalifRepository
 import kotlinx.coroutines.launch
 
-private val STATUS_LABEL = mapOf(
-    OccurrenceStatus.DONE to "Done",
-    OccurrenceStatus.MISSED to "Missed",
-    OccurrenceStatus.SKIPPED to "Skipped",
-)
-
 /**
  * Today: one day of the ledger with check-off, day navigation, notes, the
  * recovery prompt for a long absence, and a warning for rules that fail to
@@ -75,7 +70,7 @@ fun TodayScreen(
     var snapshot by remember { mutableStateOf<DaySnapshot?>(null) }
     var settings by remember { mutableStateOf<Settings?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
-    var noteTarget by remember { mutableStateOf<Occurrence?>(null) }
+    var noteTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var dismissedPromptKey by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -275,7 +270,7 @@ fun TodayScreen(
                         onMutated()
                     }
                 },
-                onEditNote = { noteTarget = occ },
+                onEditNote = { noteTargetId = occ.id },
             )
         }
 
@@ -283,11 +278,11 @@ fun TodayScreen(
     }
 
     // ---- Note dialog ---------------------------------------------------------
-    val target = noteTarget
+    val target = snap.occurrences.firstOrNull { it.id == noteTargetId }
     if (target != null) {
-        var draft by remember(target.id) { mutableStateOf(target.note ?: "") }
+        var draft by rememberSaveable(target.id) { mutableStateOf(target.note ?: "") }
         AlertDialog(
-            onDismissRequest = { noteTarget = null },
+            onDismissRequest = { noteTargetId = null },
             title = { Text("Note") },
             text = {
                 OutlinedTextField(
@@ -304,13 +299,13 @@ fun TodayScreen(
                     scope.launch {
                         runCatching { repo.setOccurrenceNote(target.id, toSave) }
                             .onFailure { message = it.message }
-                        noteTarget = null
+                        noteTargetId = null
                         onMutated()
                     }
                 }) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { noteTarget = null }) { Text("Cancel") }
+                TextButton(onClick = { noteTargetId = null }) { Text("Cancel") }
             },
         )
     }
@@ -365,21 +360,22 @@ private fun OccurrenceCard(
             }
 
             Row(
+                modifier = Modifier.selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 listOf(
-                    OccurrenceStatus.DONE to StatusColors.Done,
-                    OccurrenceStatus.MISSED to StatusColors.Missed,
-                    OccurrenceStatus.SKIPPED to StatusColors.Skipped,
-                ).forEach { (target, color) ->
+                    OccurrenceStatus.DONE,
+                    OccurrenceStatus.MISSED,
+                    OccurrenceStatus.SKIPPED,
+                ).forEach { target ->
                     val isCurrent = occ.status == target
                     val isExcuse = dayElapsed && occ.status == OccurrenceStatus.MISSED && target == OccurrenceStatus.SKIPPED
                     val enabled = if (dayElapsed) isExcuse else !isCurrent
                     StatusChip(
-                        label = STATUS_LABEL.getValue(target),
+                        status = target,
+                        label = if (isExcuse) "Excuse" else statusLabel(target),
                         selected = isCurrent,
-                        color = color,
                         enabled = enabled,
                         onClick = { onStatus(target, isExcuse) },
                     )

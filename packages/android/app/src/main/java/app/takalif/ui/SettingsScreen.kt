@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,19 +65,20 @@ fun SettingsScreen(
     var settings by remember { mutableStateOf<Settings?>(null) }
     var periods by remember { mutableStateOf<List<SkipPeriod>>(emptyList()) }
 
-    var timezone by remember { mutableStateOf("") }
-    var dayRollover by remember { mutableStateOf("04:00") }
-    var defaultCalendar by remember { mutableStateOf(CalendarKind.GREGORIAN) }
-    var lookback by remember { mutableStateOf("30") }
-    var lookahead by remember { mutableStateOf("14") }
+    var initialized by rememberSaveable { mutableStateOf(false) }
+    var timezone by rememberSaveable { mutableStateOf("") }
+    var dayRollover by rememberSaveable { mutableStateOf("04:00") }
+    var defaultCalendar by rememberSaveable { mutableStateOf(CalendarKind.GREGORIAN) }
+    var lookback by rememberSaveable { mutableStateOf("30") }
+    var lookahead by rememberSaveable { mutableStateOf("14") }
 
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
 
-    var skStart by remember { mutableStateOf("") }
-    var skEnd by remember { mutableStateOf("") }
-    var skReason by remember { mutableStateOf("") }
+    var skStart by rememberSaveable { mutableStateOf("") }
+    var skEnd by rememberSaveable { mutableStateOf("") }
+    var skReason by rememberSaveable { mutableStateOf("") }
     var skipBusy by remember { mutableStateOf(false) }
     var skipMessage by remember { mutableStateOf<String?>(null) }
     var skipError by remember { mutableStateOf<String?>(null) }
@@ -94,11 +96,14 @@ fun SettingsScreen(
     LaunchedEffect(refreshToken) {
         val s = repo.settings()
         settings = s
-        timezone = s.timezone
-        dayRollover = s.dayRollover
-        defaultCalendar = s.defaultCalendar
-        lookback = s.lookbackDays.toString()
-        lookahead = s.lookaheadDays.toString()
+        if (!initialized) {
+            timezone = s.timezone
+            dayRollover = s.dayRollover
+            defaultCalendar = s.defaultCalendar
+            lookback = s.lookbackDays.toString()
+            lookahead = s.lookaheadDays.toString()
+            initialized = true
+        }
         periods = repo.skipPeriods()
     }
 
