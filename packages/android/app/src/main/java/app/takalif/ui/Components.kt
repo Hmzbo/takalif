@@ -2,6 +2,7 @@ package app.takalif.ui
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,13 +10,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,8 +49,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.takalif.core.Dates
@@ -57,36 +66,72 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Locale
 
-fun statusColor(status: OccurrenceStatus): Color = when (status) {
-    OccurrenceStatus.PENDING -> StatusColors.Pending
-    OccurrenceStatus.DONE -> StatusColors.Done
-    OccurrenceStatus.MISSED -> StatusColors.Missed
-    OccurrenceStatus.SKIPPED -> StatusColors.Skipped
+fun statusLabel(status: OccurrenceStatus): String = when (status) {
+    OccurrenceStatus.PENDING -> "Pending"
+    OccurrenceStatus.DONE -> "Done"
+    OccurrenceStatus.MISSED -> "Missed"
+    OccurrenceStatus.SKIPPED -> "Skipped"
 }
 
+/**
+ * Shape cue for a status, drawn with the status colour: check for done, cross
+ * for missed, dash for skipped, hollow ring for pending. Never colour alone.
+ */
 @Composable
-fun StatusDot(status: OccurrenceStatus, size: Dp = 8.dp) {
-    Box(
+fun StatusGlyph(
+    status: OccurrenceStatus,
+    modifier: Modifier = Modifier,
+    size: Dp = 14.dp,
+    contentDescription: String? = null,
+) {
+    val color = statusColor(status)
+    val semanticsModifier = if (contentDescription != null) {
+        Modifier.semantics { this.contentDescription = contentDescription }
+    } else {
         Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(statusColor(status)),
-    )
+    }
+    Canvas(modifier = modifier.size(size).then(semanticsModifier)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = (minOf(w, h) * 0.16f).coerceAtLeast(1.5f)
+        val cap = StrokeCap.Round
+        when (status) {
+            OccurrenceStatus.DONE -> {
+                val path = Path().apply {
+                    moveTo(w * 0.18f, h * 0.52f)
+                    lineTo(w * 0.42f, h * 0.76f)
+                    lineTo(w * 0.84f, h * 0.26f)
+                }
+                drawPath(path, color = color, style = Stroke(width = stroke, cap = cap))
+            }
+            OccurrenceStatus.MISSED -> {
+                drawLine(color, start = androidx.compose.ui.geometry.Offset(w * 0.22f, h * 0.22f), end = androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.78f), strokeWidth = stroke, cap = cap)
+                drawLine(color, start = androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.22f), end = androidx.compose.ui.geometry.Offset(w * 0.22f, h * 0.78f), strokeWidth = stroke, cap = cap)
+            }
+            OccurrenceStatus.SKIPPED -> {
+                drawLine(color, start = androidx.compose.ui.geometry.Offset(w * 0.2f, h * 0.5f), end = androidx.compose.ui.geometry.Offset(w * 0.8f, h * 0.5f), strokeWidth = stroke, cap = cap)
+            }
+            OccurrenceStatus.PENDING -> {
+                drawCircle(color = color, radius = w * 0.32f, style = Stroke(width = stroke))
+            }
+        }
+    }
 }
 
 /**
  * Selectable status chip (Done / Missed / Skipped). Disabled chips stay
- * visible; the currently selected one keeps its tint so the day's state is
- * readable at a glance.
+ * visible; the selected state is exposed to accessibility services.
  */
 @Composable
 fun StatusChip(
-    label: String,
+    status: OccurrenceStatus,
     selected: Boolean,
-    color: Color,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = statusLabel(status),
 ) {
+    val color = statusColor(status)
     val container = if (selected) color.copy(alpha = 0.16f) else Color.Transparent
     val contentColor = when {
         selected -> color
@@ -98,11 +143,20 @@ fun StatusChip(
         color = container,
         border = BorderStroke(1.dp, if (selected) color else MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Box(
-            Modifier
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+        Row(
+            modifier = modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .selectable(
+                    selected = selected,
+                    enabled = enabled,
+                    role = Role.RadioButton,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            StatusGlyph(status = status, size = 14.dp)
             Text(label, style = MaterialTheme.typography.labelLarge, color = contentColor)
         }
     }
@@ -387,10 +441,15 @@ fun TimezoneField(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
-                                            onValueChange(id)
-                                            showPicker = false
-                                        }
+                                        .defaultMinSize(minHeight = 56.dp)
+                                        .selectable(
+                                            selected = id == value,
+                                            role = Role.RadioButton,
+                                            onClick = {
+                                                onValueChange(id)
+                                                showPicker = false
+                                            },
+                                        )
                                         .padding(horizontal = 4.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
