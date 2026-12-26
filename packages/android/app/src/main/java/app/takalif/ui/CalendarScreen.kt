@@ -37,23 +37,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.takalif.core.CalendarKind
 import app.takalif.core.Dates
+import app.takalif.core.GREGORIAN_MONTH_NAMES
 import app.takalif.core.Occurrence
+import app.takalif.core.OccurrenceStatus
 import app.takalif.core.Rule
 import app.takalif.core.Settings
 import app.takalif.data.TakalifRepository
 
 enum class CalendarMode(val label: String) { WEEK("Week"), MONTH("Month") }
-
-private val MONTH_NAMES = listOf(
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December",
-)
 
 private const val MAX_SHOWN = 4
 
@@ -119,7 +122,7 @@ fun CalendarScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -127,7 +130,7 @@ fun CalendarScreen(
                 text = when {
                     range == null -> "Calendar"
                     mode == CalendarMode.WEEK -> "Week of ${formatDayLabel(range.from)}"
-                    else -> "${MONTH_NAMES[(range.month ?: 1) - 1]} ${range.year}"
+                    else -> "${GREGORIAN_MONTH_NAMES[(range.month ?: 1) - 1]} ${range.year}"
                 },
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
@@ -185,7 +188,7 @@ fun CalendarScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onSelectDate(day) }
+                                .clickable(onClickLabel = "Open day") { onSelectDate(day) }
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -221,10 +224,15 @@ fun CalendarScreen(
                         } else {
                             items.take(MAX_SHOWN).forEach { occ ->
                                 Row(
+                                    modifier = Modifier.semantics(mergeDescendants = true) {},
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    StatusDot(occ.status)
+                                    StatusGlyph(
+                                        status = occ.status,
+                                        size = 14.dp,
+                                        contentDescription = statusLabel(occ.status),
+                                    )
                                     Text(
                                         rules[occ.ruleId]?.title ?: "(archived)",
                                         style = MaterialTheme.typography.bodyMedium,
@@ -277,16 +285,38 @@ fun CalendarScreen(
                         } else {
                             null
                         }
+                        val dayDescription = buildString {
+                            append(if (isToday) "Today, " else "")
+                            append(formatDateMedium(day))
+                            if (items.isEmpty()) {
+                                append(", nothing due")
+                            } else {
+                                append(", ${items.size} due: ")
+                                append(
+                                    items.joinToString("; ") { occ ->
+                                        val title = rules[occ.ruleId]?.title ?: "Archived task"
+                                        "$title ${statusLabel(occ.status)}"
+                                    },
+                                )
+                            }
+                        }
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(2.dp)
+                                .heightIn(min = 52.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     if (isToday) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                                 )
-                                .heightIn(min = 52.dp)
-                                .clickable { onSelectDate(day) }
+                                .clickable(onClickLabel = "Open day") { onSelectDate(day) }
+                                .clearAndSetSemantics {
+                                    role = Role.Button
+                                    contentDescription = dayDescription
+                                    onClick(label = "Open day") {
+                                        onSelectDate(day)
+                                        true
+                                    }
+                                }
                                 .padding(vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -306,14 +336,45 @@ fun CalendarScreen(
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                items.take(4).forEach { occ -> StatusDot(occ.status, size = 5.dp) }
+                                items.take(3).forEach { occ -> StatusGlyph(occ.status, size = 9.dp) }
+                                if (items.size > 3) {
+                                    Text(
+                                        "+${items.size - 3}",
+                                        fontSize = 8.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(
+                    OccurrenceStatus.PENDING,
+                    OccurrenceStatus.DONE,
+                    OccurrenceStatus.MISSED,
+                    OccurrenceStatus.SKIPPED,
+                ).forEach { status ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        StatusGlyph(status, size = 11.dp)
+                        Text(
+                            statusLabel(status),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             Text(
-                "Dots follow the day status: green done, red missed, amber skipped, grey due. Pending never reads as failure.",
+                "Shape and colour both mark each day's status. Pending never reads as failure.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

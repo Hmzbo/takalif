@@ -222,6 +222,8 @@ reviewed on Today.
 
 All three go through Android's Storage Access Framework from Settings → Backup &
 export: the user picks the file and destination, including their own cloud
-drive, and the app needs no storage permission.
+drive, and the app needs no storage permission. Android Auto Backup and
+device-to-device transfer are deliberately disabled, so the database never
+leaves the device unless the user exports it.
 
 The schema is documented, so the data is never hostage to the application.
