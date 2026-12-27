@@ -92,7 +92,9 @@ Today · Friday 2 October 2026
 ```
 
 Completed items are visible in place rather than hidden, so the day reads as a
-record rather than a queue that empties.
+record rather than a queue that empties. **New task** opens the task form
+directly in one tap, and the five top-level pages can be navigated by swiping
+horizontally as well as with the bottom bar.
 
 Status is a chip row per item — Done, Missed, Skipped — so a mis-tap is one
 tap away while the day is still open. After the day closes the row locks,

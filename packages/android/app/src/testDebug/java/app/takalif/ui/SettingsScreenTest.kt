@@ -1,11 +1,13 @@
 package app.takalif.ui
 
 import android.content.Context
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.takalif.data.TakalifDatabase
@@ -42,6 +44,12 @@ class SettingsScreenTest {
         return TakalifRepository(room, clock = { Instant.parse("2026-09-30T12:00:00.000Z") })
     }
 
+    private fun waitForText(text: String) {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
     fun showsReminderAndBackupSections() {
         val repo = newRepo()
@@ -50,19 +58,20 @@ class SettingsScreenTest {
                 SettingsScreen(repo = repo, refreshToken = 0, onMutated = {})
             }
         }
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Backup & export").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText("Reminders").assertExists()
-        composeRule.onNodeWithText("Export backup (JSON)").assertExists()
-        composeRule.onNodeWithText("Export ledger (CSV)").assertExists()
-        composeRule.onNodeWithText("Export schedules (VTODO)").assertExists()
-        composeRule.onNodeWithText("Restore from backup…").assertExists()
+        waitForText("General")
+        val scrollable = composeRule.onNode(hasScrollAction())
 
-        composeRule.onNodeWithText("Send test").performScrollTo().performClick()
+        scrollable.performScrollToNode(hasText("Send test"))
+        composeRule.onNodeWithText("Send test").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("Allow notifications first.").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Allow notifications first.").assertExists()
+
+        scrollable.performScrollToNode(hasText("Backup & export"))
+        composeRule.onNodeWithText("Export backup (JSON)").assertExists()
+        composeRule.onNodeWithText("Export ledger (CSV)").assertExists()
+        composeRule.onNodeWithText("Export schedules (VTODO)").assertExists()
+        composeRule.onNodeWithText("Restore from backup…").assertExists()
     }
 }
