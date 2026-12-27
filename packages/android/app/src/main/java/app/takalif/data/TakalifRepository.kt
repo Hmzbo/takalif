@@ -29,6 +29,9 @@ import app.takalif.core.safeWindowDays
 import app.takalif.core.validateRRule
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The on-device repository. Combines the persisted-state logic of the former
@@ -141,6 +144,28 @@ class TakalifRepository(
     private val skipPeriodDao = db.skipPeriodDao()
     private val exceptionDao = db.exceptionDao()
 
+    // Memoised materialisation. Single writer: only repository mutations can
+    // invalidate the plan, plus the calendar day / rollover boundary changing
+    // as time passes. Concurrent reads share one generator pass.
+    private data class MaterializeKey(
+        val today: String,
+        val rolloverDay: String,
+        val timezone: String,
+        val dayRollover: String,
+        val lookbackDays: Int,
+        val lookaheadDays: Int,
+        val dataVersion: Long,
+    )
+
+    private val materializeMutex = Mutex()
+    private val dataVersion = AtomicLong(0)
+    @Volatile private var cachedPlan: GeneratorPlan? = null
+    @Volatile private var cachedKey: MaterializeKey? = null
+
+    private fun invalidateMaterialized() {
+        dataVersion.incrementAndGet()
+    }
+
     // ---------------------------------------------------------------------
     // Reads
     // ---------------------------------------------------------------------
@@ -160,6 +185,7 @@ class TakalifRepository(
             .getOrDefault(DEFAULT_SETTINGS.timezone)
         val defaults = DEFAULT_SETTINGS.copy(timezone = zone)
         settingsDao.upsert(defaults.toEntity())
+        invalidateMaterialized()
         return defaults
     }
 
@@ -300,6 +326,7 @@ class TakalifRepository(
                 exceptions = doc.exceptions.size,
             )
         }
+        invalidateMaterialized()
         materialize()
         return counts
     }
@@ -313,66 +340,96 @@ class TakalifRepository(
      * plan is computed from committed state and applied atomically, so a
      * reader never observes a half-materialised window.
      */
-    suspend fun materialize(): GeneratorPlan = db.withTransaction {
+    suspend fun materialize(): GeneratorPlan = materializeMutex.withLock {
         val now = clock()
-        val settings = settingsDao.get()?.toDomain() ?: DEFAULT_SETTINGS
-        val rules = ruleDao.active().map { it.toDomain() }
-        val versions = versionDao.all().map { it.toDomain() }
-        val skipPeriods = skipPeriodDao.all().map { it.toDomain() }
-        val exceptions = exceptionDao.all().map { it.toDomain() }
-
-        // A superset of the window, so reconciliation can see rows just outside it.
-        val pad = 1
-        val today = safeToday(settings, now)
-        val from = Dates.addDays(Dates.addDays(today, -safeWindowDays(settings.lookbackDays, DEFAULT_SETTINGS.lookbackDays)), -pad)
-        val to = Dates.addDays(Dates.addDays(today, safeWindowDays(settings.lookaheadDays, DEFAULT_SETTINGS.lookaheadDays)), pad)
-        val existing = occurrenceDao.between(from, to).map { it.toDomain() }
-
-        val plan = generatePlan(
-            GeneratorInput(
-                settings = settings,
-                rules = rules,
-                versions = versions,
-                skipPeriods = skipPeriods,
-                exceptions = exceptions,
-                occurrences = existing,
-                now = now,
-            ),
+        val settings = settings()
+        val lookback = safeWindowDays(settings.lookbackDays, DEFAULT_SETTINGS.lookbackDays)
+        val lookahead = safeWindowDays(settings.lookaheadDays, DEFAULT_SETTINGS.lookaheadDays)
+        val key = MaterializeKey(
+            today = safeToday(settings, now),
+            rolloverDay = safeRolloverDay(settings, now),
+            timezone = settings.timezone,
+            dayRollover = settings.dayRollover,
+            lookbackDays = lookback,
+            lookaheadDays = lookahead,
+            dataVersion = dataVersion.get(),
         )
+        cachedPlan?.let { plan ->
+            if (cachedKey == key) return@withLock plan
+        }
 
-        val ts = now.toString()
-        for (o in plan.toInsert) {
-            occurrenceDao.insertIgnore(
-                OccurrenceEntity(
-                    id = idGenerator(),
-                    ruleId = o.ruleId,
-                    ruleVersion = o.ruleVersion,
-                    scheduledDate = o.scheduledDate,
-                    dueTime = o.dueTime,
-                    status = o.status.toString(),
-                    completedAt = null,
-                    note = null,
-                    remindedAt = null,
-                    createdAt = ts,
-                    updatedAt = ts,
+        val plan = db.withTransaction {
+            val rules = ruleDao.active().map { it.toDomain() }
+            val versions = versionDao.all().map { it.toDomain() }
+            val skipPeriods = skipPeriodDao.all().map { it.toDomain() }
+            val exceptions = exceptionDao.all().map { it.toDomain() }
+
+            // A superset of the window, so reconciliation can see rows just outside it.
+            val pad = 1
+            val today = key.today
+            val from = Dates.addDays(Dates.addDays(today, -lookback), -pad)
+            val to = Dates.addDays(Dates.addDays(today, lookahead), pad)
+            val existing = occurrenceDao.between(from, to).map { it.toDomain() }
+
+            val generated = generatePlan(
+                GeneratorInput(
+                    settings = settings,
+                    rules = rules,
+                    versions = versions,
+                    skipPeriods = skipPeriods,
+                    exceptions = exceptions,
+                    occurrences = existing,
+                    now = now,
                 ),
             )
+
+            val ts = now.toString()
+            for (o in generated.toInsert) {
+                occurrenceDao.insertIgnore(
+                    OccurrenceEntity(
+                        id = idGenerator(),
+                        ruleId = o.ruleId,
+                        ruleVersion = o.ruleVersion,
+                        scheduledDate = o.scheduledDate,
+                        dueTime = o.dueTime,
+                        status = o.status.toString(),
+                        completedAt = null,
+                        note = null,
+                        remindedAt = null,
+                        createdAt = ts,
+                        updatedAt = ts,
+                    ),
+                )
+            }
+            for (u in generated.toUpdate) {
+                occurrenceDao.updatePending(
+                    u.id,
+                    u.status.toString(),
+                    if (u.notePresent) u.note else null,
+                    ts,
+                )
+            }
+            for (s in generated.sweep) {
+                occurrenceDao.updatePending(s.id, s.status.toString(), null, ts)
+            }
+            for (d in generated.toDelete) {
+                occurrenceDao.deletePending(d.id)
+            }
+            generated
         }
-        for (u in plan.toUpdate) {
-            occurrenceDao.updatePending(
-                u.id,
-                u.status.toString(),
-                if (u.notePresent) u.note else null,
-                ts,
-            )
-        }
-        for (s in plan.sweep) {
-            occurrenceDao.updatePending(s.id, s.status.toString(), null, ts)
-        }
-        for (d in plan.toDelete) {
-            occurrenceDao.deletePending(d.id)
-        }
-        plan
+        cachedKey = key
+        val clean = plan.copy(
+            toInsert = emptyList(),
+            toUpdate = emptyList(),
+            toDelete = emptyList(),
+            sweep = emptyList(),
+            recovered = emptyList(),
+            recoveryPrompt = null,
+        )
+        cachedPlan = clean
+        val changed = plan.toInsert.isNotEmpty() || plan.toUpdate.isNotEmpty() ||
+            plan.toDelete.isNotEmpty() || plan.sweep.isNotEmpty() || plan.recovered.isNotEmpty()
+        if (changed) plan else clean
     }
 
     // ---------------------------------------------------------------------
@@ -391,6 +448,7 @@ class TakalifRepository(
             lookaheadDays = safeWindowDays(next.lookaheadDays, DEFAULT_SETTINGS.lookaheadDays),
         )
         settingsDao.upsert(sanitised.toEntity())
+        invalidateMaterialized()
         return settings()
     }
 
@@ -449,6 +507,7 @@ class TakalifRepository(
                 ),
             )
         }
+        invalidateMaterialized()
         materialize()
         return ruleDao.byId(id)!!.toDomain()
     }
@@ -564,6 +623,7 @@ class TakalifRepository(
                 )
             }
         }
+        invalidateMaterialized()
         materialize()
         return ruleDao.byId(ruleId)!!.toDomain()
     }
@@ -580,6 +640,7 @@ class TakalifRepository(
             ruleDao.archive(existing.id, ts)
             occurrenceDao.deleteFuturePending(existing.id, today)
         }
+        invalidateMaterialized()
         materialize()
         return true
     }
@@ -607,6 +668,7 @@ class TakalifRepository(
         db.withTransaction {
             occurrenceDao.setStatus(occurrenceId, status.toString(), completedAt, ts)
         }
+        invalidateMaterialized()
         materialize()
         val updated = occurrenceDao.byId(occurrenceId)?.toDomain()
             ?: return StatusChangeResult.NotFound
@@ -626,6 +688,7 @@ class TakalifRepository(
             val changed = occurrenceDao.reset(occurrenceId, now.toString())
             if (changed == 0) null else occurrenceDao.byId(occurrenceId)?.toDomain()
         } ?: return StatusChangeResult.NotFound
+        invalidateMaterialized()
         return StatusChangeResult.Ok(updated)
     }
 
@@ -640,6 +703,7 @@ class TakalifRepository(
         db.withTransaction {
             occurrenceDao.excuse(occurrenceId, ts)
         }
+        invalidateMaterialized()
         materialize()
         val updated = occurrenceDao.byId(occurrenceId)?.toDomain()
             ?: return ExcuseResult.NotFound
@@ -662,6 +726,7 @@ class TakalifRepository(
                 occurrenceDao.bulkExcuseForRules(from, to, ruleIds, ts)
             }
         }
+        invalidateMaterialized()
         materialize()
         return excused
     }
@@ -675,6 +740,7 @@ class TakalifRepository(
         val ts = clock().toString()
         val changed = db.withTransaction { occurrenceDao.setNote(occurrenceId, trimmed, ts) }
         if (changed == 0) return null
+        invalidateMaterialized()
         return occurrenceDao.byId(occurrenceId)?.toDomain()
     }
 
@@ -691,6 +757,7 @@ class TakalifRepository(
         db.withTransaction {
             skipPeriodDao.insert(SkipPeriodEntity(id, startDate, endDate, cleanReason, ts))
         }
+        invalidateMaterialized()
         materialize()
         return skipPeriodDao.byId(id)!!.toDomain()
     }
@@ -698,6 +765,7 @@ class TakalifRepository(
     suspend fun deleteSkipPeriod(id: String): Boolean {
         val removed = db.withTransaction { skipPeriodDao.delete(id) > 0 }
         if (!removed) return false
+        invalidateMaterialized()
         materialize()
         return true
     }
@@ -754,6 +822,7 @@ class TakalifRepository(
     suspend fun markReminded(occurrenceIds: List<String>, now: Instant = clock()) {
         if (occurrenceIds.isEmpty()) return
         occurrenceDao.markReminded(occurrenceIds, now.toString())
+        invalidateMaterialized()
     }
 
     // ---------------------------------------------------------------------
@@ -783,6 +852,12 @@ private fun safeToday(settings: Settings, now: Instant): String = try {
     Timezones.todayInTimeZone(settings.timezone, now)
 } catch (e: Exception) {
     Timezones.todayInTimeZone("UTC", now)
+}
+
+private fun safeRolloverDay(settings: Settings, now: Instant): String = try {
+    Timezones.rolloverDay(settings.timezone, settings.dayRollover, now)
+} catch (e: Exception) {
+    Timezones.rolloverDay("UTC", DEFAULT_SETTINGS.dayRollover, now)
 }
 
 // ---------------------------------------------------------------------------

@@ -14,7 +14,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -509,5 +511,42 @@ class TakalifRepositoryTest {
             threw = true
         }
         assertTrue(threw)
+    }
+
+    @Test
+    fun materializeIsMemoisedUntilStateChanges() = runBlocking {
+        createDaily()
+        val first = repo.materialize()
+        assertTrue(first.toInsert.isEmpty())
+        val cached = repo.materialize()
+        assertSame(first, cached)
+
+        // A rule mutation invalidates the cache; the next read recomputes once.
+        repo.createSkipPeriod("2026-09-20", "2026-09-22", "trip")
+        val afterSkip = repo.materialize()
+        assertNotSame(first, afterSkip)
+        assertSame(afterSkip, repo.materialize())
+
+        // A settings change invalidates it too.
+        repo.updateSettings(
+            Settings(timezone = "Europe/Warsaw", dayRollover = "05:30", lookbackDays = 12, lookaheadDays = 7),
+        )
+        val afterSettings = repo.materialize()
+        assertNotSame(afterSkip, afterSettings)
+        assertSame(afterSettings, repo.materialize())
+    }
+
+    @Test
+    fun materializeRecomputesWhenTheRolloverClosesADay() = runBlocking {
+        now = Instant.parse("2026-09-30T03:00:00Z")
+        createDaily("2026-09-29")
+
+        val before = repo.occurrencesOn("2026-09-29").single()
+        assertEquals(OccurrenceStatus.PENDING, before.status)
+
+        // Same calendar date, but 04:00 UTC crosses the rollover boundary.
+        now = Instant.parse("2026-09-30T04:00:00Z")
+        repo.materialize()
+        assertEquals(OccurrenceStatus.MISSED, repo.occurrence(before.id)?.status)
     }
 }
