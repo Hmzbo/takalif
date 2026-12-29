@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,19 +34,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.takalif.core.CalendarKind
+import app.takalif.core.Dates
+import app.takalif.core.EndMode
 import app.takalif.core.MonthMode
+import app.takalif.core.MonthlyDayMode
+import app.takalif.core.NTH_ORDINALS
 import app.takalif.core.PresetKind
 import app.takalif.core.ScheduleSpec
 import app.takalif.core.WEEKDAYS_LIST
+import app.takalif.core.WeekdayKey
 import app.takalif.core.buildRRule
 import app.takalif.core.calendarMonthName
 import app.takalif.core.parseScheduleSpec
 import app.takalif.core.validateRRule
+import java.time.DayOfWeek
 
 /**
  * Friendly recurrence builder: plain-language presets, tap-to-pick weekdays
- * and month days, an optional month filter ("every month except December")
- * and an opt-in raw RRULE editor for advanced rules.
+ * and month days, monthly nth-weekday / last-day anchors, an optional month
+ * filter ("every month except December"), ends controls and an opt-in raw
+ * RRULE editor for truly advanced rules.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -118,33 +124,75 @@ fun ScheduleEditor(
                 )
             }
             PresetKind.MONTHLY -> {
-                Text("Days of the month", style = MaterialTheme.typography.labelLarge)
+                Text("Repeat by", style = MaterialTheme.typography.labelLarge)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    (1..31).forEach { day ->
-                        ToggleCell(
-                            label = day.toString(),
-                            selected = day in spec.monthDays,
+                    MonthlyDayMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = spec.monthlyDayMode == mode,
                             onClick = {
-                                val next = if (day in spec.monthDays) {
-                                    spec.monthDays - day
-                                } else {
-                                    spec.monthDays + day
+                                if (spec.monthlyDayMode != mode) {
+                                    onSpecChange(spec.withMonthlyDayMode(mode, dtstart))
                                 }
-                                onSpecChange(spec.copy(monthDays = next))
                             },
-                            modifier = Modifier.size(48.dp),
+                            label = { Text(mode.label) },
                         )
                     }
                 }
-                Text(
-                    "Months without that day skip it — the 31st never moves to the 30th.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                when (spec.monthlyDayMode) {
+                    MonthlyDayMode.DAYS -> {
+                        Text("Days of the month", style = MaterialTheme.typography.labelLarge)
+                        MonthDayGrid(spec = spec, onSpecChange = onSpecChange)
+                        Text(
+                            "Months without that day skip it — the 31st never moves to the 30th.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    MonthlyDayMode.NTH_WEEKDAY -> {
+                        Text("Which one", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            NTH_ORDINALS.forEach { ordinal ->
+                                FilterChip(
+                                    selected = spec.nthOrdinal == ordinal,
+                                    onClick = { onSpecChange(spec.copy(nthOrdinal = ordinal)) },
+                                    label = { Text(ordinalLabel(ordinal)) },
+                                )
+                            }
+                        }
+                        Text("Weekday", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            WEEKDAYS_LIST.forEach { day ->
+                                ToggleCell(
+                                    label = day.label,
+                                    selected = spec.nthWeekday == day,
+                                    onClick = { onSpecChange(spec.copy(nthWeekday = day)) },
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            "For example, the second Tuesday of every selected month.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    MonthlyDayMode.LAST_DAY -> Text(
+                        "The last calendar day of every selected month.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 IntervalStepper(
                     interval = spec.interval,
                     onChange = { onSpecChange(spec.copy(interval = it)) },
@@ -159,12 +207,180 @@ fun ScheduleEditor(
             PresetKind.CUSTOM -> Unit
         }
 
+        EndPicker(
+            spec = spec,
+            onSpecChange = onSpecChange,
+            dtstart = dtstart,
+        )
+
         TextButton(
             onClick = {
                 onSpecChange(spec.copy(kind = PresetKind.CUSTOM, custom = buildRRule(spec)))
             },
             contentPadding = PaddingValues(horizontal = 4.dp),
         ) { Text("Advanced: edit RRULE") }
+    }
+}
+
+private fun ScheduleSpec.withMonthlyDayMode(mode: MonthlyDayMode, dtstart: String): ScheduleSpec =
+    copy(
+        monthlyDayMode = mode,
+        nthWeekday = if (mode == MonthlyDayMode.NTH_WEEKDAY) {
+            nthWeekday ?: weekdayOf(dtstart)
+        } else {
+            nthWeekday
+        },
+        nthOrdinal = nthOrdinal.takeIf { it in NTH_ORDINALS } ?: 1,
+    )
+
+private fun weekdayOf(date: String): WeekdayKey = runCatching {
+    when (Dates.parseDate(date).dayOfWeek) {
+        DayOfWeek.MONDAY -> WeekdayKey.MO
+        DayOfWeek.TUESDAY -> WeekdayKey.TU
+        DayOfWeek.WEDNESDAY -> WeekdayKey.WE
+        DayOfWeek.THURSDAY -> WeekdayKey.TH
+        DayOfWeek.FRIDAY -> WeekdayKey.FR
+        DayOfWeek.SATURDAY -> WeekdayKey.SA
+        DayOfWeek.SUNDAY -> WeekdayKey.SU
+    }
+}.getOrDefault(WeekdayKey.MO)
+
+private fun ordinalLabel(ordinal: Int): String = when (ordinal) {
+    1 -> "First"
+    2 -> "Second"
+    3 -> "Third"
+    4 -> "Fourth"
+    -1 -> "Last"
+    else -> ordinal.toString()
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MonthDayGrid(
+    spec: ScheduleSpec,
+    onSpecChange: (ScheduleSpec) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        (1..31).forEach { day ->
+            ToggleCell(
+                label = day.toString(),
+                selected = day in spec.monthDays,
+                onClick = {
+                    val next = if (day in spec.monthDays) {
+                        spec.monthDays - day
+                    } else {
+                        spec.monthDays + day
+                    }
+                    onSpecChange(spec.copy(monthDays = next))
+                },
+                modifier = Modifier.size(48.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EndPicker(
+    spec: ScheduleSpec,
+    onSpecChange: (ScheduleSpec) -> Unit,
+    dtstart: String,
+) {
+    Text("Ends", style = MaterialTheme.typography.labelLarge)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        EndMode.entries.forEach { mode ->
+            FilterChip(
+                selected = spec.endMode == mode,
+                onClick = {
+                    if (spec.endMode != mode) {
+                        onSpecChange(
+                            spec.copy(
+                                endMode = mode,
+                                endDate = if (
+                                    mode == EndMode.ON_DATE && !Dates.isValidDate(spec.endDate)
+                                ) {
+                                    defaultEndDate(dtstart)
+                                } else {
+                                    spec.endDate
+                                },
+                                endCount = if (mode == EndMode.AFTER_COUNT && spec.endCount < 1) {
+                                    10
+                                } else {
+                                    spec.endCount
+                                },
+                            ),
+                        )
+                    }
+                },
+                label = { Text(mode.label) },
+            )
+        }
+    }
+    when (spec.endMode) {
+        EndMode.NEVER -> Text(
+            "Repeats until you pause or archive it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        EndMode.ON_DATE -> DateField(
+            label = "End date",
+            value = spec.endDate,
+            onValueChange = { onSpecChange(spec.copy(endDate = it)) },
+        )
+        EndMode.AFTER_COUNT -> CountStepper(
+            count = spec.endCount,
+            onChange = { onSpecChange(spec.copy(endCount = it)) },
+        )
+    }
+}
+
+private fun defaultEndDate(dtstart: String): String = runCatching {
+    Dates.formatDate(Dates.parseDate(dtstart).plusYears(1))
+}.getOrDefault("")
+
+@Composable
+private fun CountStepper(
+    count: Int,
+    onChange: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text("Stop after", style = MaterialTheme.typography.bodyMedium)
+        IconButton(
+            onClick = { onChange(maxOf(1, count - 1)) },
+            enabled = count > 1,
+            modifier = Modifier.semantics { contentDescription = "Decrease occurrence count" },
+        ) {
+            Text("−", style = MaterialTheme.typography.titleLarge)
+        }
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(min = 32.dp),
+        )
+        IconButton(
+            onClick = { onChange((count + 1).coerceAtMost(999)) },
+            modifier = Modifier.semantics { contentDescription = "Increase occurrence count" },
+        ) {
+            Text("+", style = MaterialTheme.typography.titleLarge)
+        }
+        Text(
+            text = if (count == 1) "time" else "times",
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 

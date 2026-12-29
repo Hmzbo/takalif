@@ -104,6 +104,12 @@ private fun ruleToJson(r: Rule): JSONObject = JSONObject().apply {
     put("trackStreak", r.trackStreak)
     putNullable("category", r.category)
     put("active", r.active)
+    // Optional Android extension; omitted when false so unaffected backups keep
+    // the v0.1.0 shape.
+    if (r.paused) {
+        put("paused", true)
+        r.pausedFrom?.let { put("pausedFrom", it) }
+    }
     put("createdAt", r.createdAt)
     put("updatedAt", r.updatedAt)
 }
@@ -311,6 +317,14 @@ private fun parseRule(item: JSONObject, path: String): Rule {
     } else {
         CalendarKind.GREGORIAN
     }
+    val paused = optionalBool(item, "paused", path, default = false)
+    val pausedFrom = if (paused) {
+        optionalString(item, "pausedFrom", path)?.also {
+            if (!Dates.isValidDate(it)) fail("$path.pausedFrom", "must be YYYY-MM-DD")
+        }
+    } else {
+        null
+    }
     return Rule(
         id = id,
         title = title,
@@ -324,6 +338,8 @@ private fun parseRule(item: JSONObject, path: String): Rule {
         trackStreak = optionalBool(item, "trackStreak", path, default = false),
         category = optionalString(item, "category", path),
         active = optionalBool(item, "active", path, default = true),
+        paused = paused,
+        pausedFrom = pausedFrom,
         createdAt = optionalString(item, "createdAt", path) ?: EPOCH,
         updatedAt = optionalString(item, "updatedAt", path) ?: EPOCH,
     )
@@ -675,7 +691,7 @@ private fun ruleToVTodo(rule: Rule, dtstamp: String): List<String> {
     rule.reminderTime?.let { out.add("X-TAKALIF-REMINDER-TIME:$it") }
     rule.category?.takeIf { it.isNotEmpty() }?.let { out.add("CATEGORIES:${escapeVText(it)}") }
     if (rule.trackStreak) out.add("X-TAKALIF-TRACK-STREAK:TRUE")
-    if (!rule.active) out.add("STATUS:CANCELLED")
+    if (!rule.active || rule.paused) out.add("STATUS:CANCELLED")
     toBasicDate(rule.createdAt)?.let { out.add("CREATED:$it") }
     toBasicDate(rule.updatedAt)?.let { out.add("LAST-MODIFIED:$it") }
     for (ex in exdates) out.add("EXDATE;VALUE=DATE:${toBasicDay(ex)}")

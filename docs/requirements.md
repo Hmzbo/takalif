@@ -11,7 +11,9 @@
 - **R1.3** The user can preview what a schedule change would do before applying
   it — which pending occurrences would be added or withdrawn.
 - **R1.4** The user can archive a rule. Archived rules keep their history and
-  remain queryable in reports.
+  remain queryable in reports. The user can also pause and resume a rule without
+  archiving it, restore an archived rule, and duplicate a rule as a fresh
+  schedule starting today.
 - **R1.5** A rule can carry an optional due time (`HH:MM`), which makes lateness
   measurable.
 - **R1.6** A rule can opt in to streak tracking. Streaks are off by default.

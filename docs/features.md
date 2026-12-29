@@ -17,9 +17,18 @@ builder speaks plain language instead of RRULE syntax: pick **Every day**,
 **Weekdays**, **Weekly** or **Monthly**, tap the days on a grid (for example
 Monday and Friday, or the 12th, 13th and 14th), and optionally restrict the
 months — including skipping a month such as **every month except December**.
-The preview card shows the resulting schedule as a sentence before saving.
+Monthly rules can also anchor on an nth weekday (**second Tuesday**, **last
+Friday**) or the **last day** of the month, and every simple rule can end
+**never**, **on a date** or **after a number of times**.
+The preview card shows the resulting schedule as a sentence plus the next three
+occurrence dates, computed through the same RRULE expander as the ledger.
+Calendar is chosen before the schedule because month and day anchors are read in
+that calendar. Due and reminder times offer quick-pick chips for common times,
+and the date/time fields use pickers rather than free text.
 Raw RFC 5545 RRULEs remain available under **Advanced** for power users and
-existing custom rules. Under the hood the examples are stored as:
+existing custom rules; COUNT, UNTIL, BYSETPOS and negative BYMONTHDAY rules are
+also described in plain language in task lists. Under the hood the examples are
+stored as:
 
 ```
 title       Workout
@@ -63,17 +72,30 @@ Editing opens a new *version* with an `effective_from` date. Settled occurrences
 keep pointing at the version that produced them, so history is never
 reinterpreted.
 
-**Edit preview.** Before applying, the repository can compute what a change would
-do from a given `effectiveFrom` date (`TakalifRepository.previewRuleEdit`): the
-pending dates the new schedule would add, the pending occurrences it would
-withdraw, and the pending rows it would neutralise (a later edit writes to a new
-version; history is never rewritten).
+**Edit preview.** Before applying a schedule change, the form calls
+`TakalifRepository.previewRuleEdit` and shows a confirmation sheet with what the
+change would do from the chosen `effectiveFrom` date: the pending dates the new
+schedule would add, the pending occurrences it would withdraw, and the pending
+rows it would neutralise as skipped. The user can keep editing or apply the
+change; history is never rewritten.
 
-### Archiving
+### Pausing, duplicating, archiving and restoring
 
-Archiving is a soft delete. The rule stops generating, and its history remains
-fully queryable — which matters, because reports that silently lose archived
-rules are reports you cannot trust.
+- **Pause** stops a rule from generating future occurrences while keeping it
+  active and keeping all history. Future pending rows are withdrawn; **Resume**
+  refills the window from the resume day, recording the paused span as rule
+  exceptions so it is never backfilled as missed.
+- **Duplicate** copies the rule definition (schedule, calendar, times, notes,
+  category) into a new rule whose history starts today, with no copied ledger
+  rows.
+- **Archive** is a soft delete. The rule stops generating, and its history
+  remains fully queryable — which matters, because reports that silently lose
+  archived rules are reports you cannot trust.
+- **Restore** brings an archived rule back as an active schedule without
+  rewriting history or backfilling the archived span as missed.
+
+These actions live in the task card overflow menu; archived rules remain in
+their own section with Restore.
 
 ---
 
@@ -206,9 +228,9 @@ reviewed on Today.
   than failing.
 - Notification permission is requested from Settings → Reminders, which also has
   **Send test**. Tapping a notification opens Today on that occurrence's date.
-- Alarms are refreshed on app start, after every mutation (rule edit, archive,
-  settings change), and on boot. Archived rules and terminal rows produce no
-  alarm.
+- Alarms are refreshed on app start, after every mutation (rule edit, pause,
+  archive, settings change), and on boot. Archived rules, paused rules and
+  terminal rows produce no alarm.
 - Reminders are local only: no web push, no VAPID, no server tick, no account.
   The stored `email`, `ntfy_topic` and `ntfy_server` settings remain for
   backup-format compatibility and future outbound channels; nothing is sent

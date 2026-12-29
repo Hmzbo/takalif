@@ -33,6 +33,7 @@ class ReminderPlanTest {
         title: String = "Task $id",
         reminderTime: String? = "09:00",
         active: Boolean = true,
+        paused: Boolean = false,
     ) = Rule(
         id = id,
         title = title,
@@ -43,6 +44,7 @@ class ReminderPlanTest {
         active = active,
         createdAt = "2026-01-01T00:00:00.000Z",
         updatedAt = "2026-01-01T00:00:00.000Z",
+        paused = paused,
     )
 
     @Test
@@ -94,6 +96,18 @@ class ReminderPlanTest {
                 "r1" to rule(id = "r1", reminderTime = null),
                 "r2" to rule(id = "r2", active = false),
             ),
+            settings = utc,
+            now = now,
+        )
+        assertTrue(planned.isEmpty())
+    }
+
+    @Test
+    fun skipsPausedRules() {
+        val now = Instant.parse("2026-09-30T12:00:00.000Z")
+        val planned = planReminders(
+            occurrences = listOf(occ("paused")),
+            rules = mapOf("r1" to rule(paused = true)),
             settings = utc,
             now = now,
         )

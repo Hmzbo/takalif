@@ -18,6 +18,7 @@ Read these before changing anything structural.
 | [0008](0008-container-packaging.md) | One image, one process, one volume — *superseded by 0020* |
 | [0019](0019-offline-companion.md) | Offline companion: read cache + outbox, server still the truth — *superseded by 0020* |
 | [0020](0020-edge-only-android-app.md) | Edge-only Android app: device is the source of truth |
+| [0021](0021-pausing-rules.md) | Pausing rules without archiving, and duplicating as fresh history |
 
 ## Conventions
 

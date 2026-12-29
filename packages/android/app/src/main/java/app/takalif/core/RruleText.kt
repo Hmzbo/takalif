@@ -30,8 +30,35 @@ val WEEKDAYS_LIST: List<WeekdayKey> = listOf(
     WeekdayKey.TH, WeekdayKey.FR, WeekdayKey.SA, WeekdayKey.SU,
 )
 
+private val WEEKDAY_FULL_NAMES: Map<WeekdayKey, String> = mapOf(
+    WeekdayKey.MO to "Monday",
+    WeekdayKey.TU to "Tuesday",
+    WeekdayKey.WE to "Wednesday",
+    WeekdayKey.TH to "Thursday",
+    WeekdayKey.FR to "Friday",
+    WeekdayKey.SA to "Saturday",
+    WeekdayKey.SU to "Sunday",
+)
+
 /** How a monthly schedule treats the 12 months of the year. */
 enum class MonthMode { ALL, ONLY, EXCEPT }
+
+/** Which day-of-month anchor a monthly schedule uses. */
+enum class MonthlyDayMode(val label: String) {
+    DAYS("Days of month"),
+    NTH_WEEKDAY("Nth weekday"),
+    LAST_DAY("Last day"),
+}
+
+/** When a recurrence stops. */
+enum class EndMode(val label: String) {
+    NEVER("Never"),
+    ON_DATE("On date"),
+    AFTER_COUNT("After N times"),
+}
+
+/** Ordinals the monthly "nth weekday" picker supports, in display order. */
+val NTH_ORDINALS: List<Int> = listOf(1, 2, 3, 4, -1)
 
 /**
  * Structured form state for the recurrence builder. [custom] is only used
@@ -45,6 +72,12 @@ data class ScheduleSpec(
     val selectedMonths: Set<Int> = emptySet(),
     val interval: Int = 1,
     val custom: String = "",
+    val monthlyDayMode: MonthlyDayMode = MonthlyDayMode.DAYS,
+    val nthWeekday: WeekdayKey? = null,
+    val nthOrdinal: Int = 1,
+    val endMode: EndMode = EndMode.NEVER,
+    val endDate: LocalDate = "",
+    val endCount: Int = 0,
 ) {
     /** Positive BYMONTH list to emit; empty means every month. */
     fun effectiveMonths(): List<Int> {
@@ -68,12 +101,7 @@ fun buildRRule(
 ): String {
     if (kind == PresetKind.CUSTOM) return custom.trim()
     val n = maxOf(1, interval)
-    val monthList = months.filter { it in 1..12 }.distinct().sorted()
-    val monthPart = if (monthList.isNotEmpty() && monthList.size < 12) {
-        ";BYMONTH=${monthList.joinToString(",")}"
-    } else {
-        ""
-    }
+    val monthPart = monthPart(months)
     return when (kind) {
         PresetKind.DAILY ->
             (if (n == 1) "FREQ=DAILY" else "FREQ=DAILY;INTERVAL=$n") + monthPart
@@ -97,38 +125,112 @@ fun buildRRule(
     }
 }
 
+private fun monthPart(months: List<Int>): String {
+    val monthList = months.filter { it in 1..12 }.distinct().sorted()
+    return if (monthList.isNotEmpty() && monthList.size < 12) {
+        ";BYMONTH=${monthList.joinToString(",")}"
+    } else {
+        ""
+    }
+}
+
 /** Build the RRULE for a structured spec. */
-fun buildRRule(spec: ScheduleSpec): String = buildRRule(
-    kind = spec.kind,
-    days = spec.days.toList(),
-    monthDays = spec.monthDays.toList(),
-    interval = spec.interval,
-    custom = spec.custom,
-    months = if (spec.kind == PresetKind.MONTHLY) spec.effectiveMonths() else emptyList(),
-)
+fun buildRRule(spec: ScheduleSpec): String {
+    if (spec.kind == PresetKind.CUSTOM) return spec.custom.trim()
+    val n = maxOf(1, spec.interval)
+    val months = if (spec.kind == PresetKind.MONTHLY) spec.effectiveMonths() else emptyList()
+    val base = when (spec.kind) {
+        PresetKind.MONTHLY -> when (spec.monthlyDayMode) {
+            MonthlyDayMode.DAYS -> buildRRule(
+                kind = PresetKind.MONTHLY,
+                monthDays = spec.monthDays.toList(),
+                interval = n,
+                months = months,
+            )
+            MonthlyDayMode.LAST_DAY -> {
+                val core = if (n == 1) {
+                    "FREQ=MONTHLY;BYMONTHDAY=-1"
+                } else {
+                    "FREQ=MONTHLY;INTERVAL=$n;BYMONTHDAY=-1"
+                }
+                core + monthPart(months)
+            }
+            MonthlyDayMode.NTH_WEEKDAY -> {
+                val day = spec.nthWeekday ?: WeekdayKey.MO
+                val ordinal = spec.nthOrdinal.takeIf { it == -1 || it in 1..4 } ?: 1
+                val core = if (n == 1) {
+                    "FREQ=MONTHLY;BYDAY=${day.code};BYSETPOS=$ordinal"
+                } else {
+                    "FREQ=MONTHLY;INTERVAL=$n;BYDAY=${day.code};BYSETPOS=$ordinal"
+                }
+                core + monthPart(months)
+            }
+        }
+        else -> buildRRule(
+            kind = spec.kind,
+            days = spec.days.toList(),
+            monthDays = spec.monthDays.toList(),
+            interval = n,
+            months = months,
+        )
+    }
+    return base + endPart(spec)
+}
+
+private fun endPart(spec: ScheduleSpec): String = when (spec.endMode) {
+    EndMode.NEVER -> ""
+    EndMode.ON_DATE ->
+        if (Dates.isValidDate(spec.endDate)) ";UNTIL=${spec.endDate.replace("-", "")}" else ""
+    EndMode.AFTER_COUNT ->
+        if (spec.endCount >= 1) ";COUNT=${spec.endCount}" else ""
+}
 
 /** A user-facing reason the spec cannot be saved yet, or null when complete. */
-fun scheduleIssue(spec: ScheduleSpec): String? = when (spec.kind) {
-    PresetKind.DAILY, PresetKind.WEEKDAYS -> null
-    PresetKind.WEEKLY -> if (spec.days.isEmpty()) "Pick at least one weekday." else null
-    PresetKind.MONTHLY -> when {
-        spec.monthDays.isEmpty() -> "Pick at least one day of the month."
-        spec.monthDays.any { it !in 1..31 } -> "Days of the month must be between 1 and 31."
-        spec.monthMode == MonthMode.ONLY && spec.selectedMonths.none { it in 1..12 } ->
-            "Pick at least one month."
-        spec.monthMode == MonthMode.EXCEPT && spec.selectedMonths.none { it in 1..12 } ->
-            "Pick at least one month to skip."
-        spec.monthMode == MonthMode.EXCEPT && spec.selectedMonths.count { it in 1..12 } >= 12 ->
-            "Keep at least one month."
-        else -> null
+fun scheduleIssue(spec: ScheduleSpec, dtstart: LocalDate? = null): String? {
+    when (spec.kind) {
+        PresetKind.DAILY, PresetKind.WEEKDAYS -> Unit
+        PresetKind.WEEKLY -> if (spec.days.isEmpty()) return "Pick at least one weekday."
+        PresetKind.MONTHLY -> when (spec.monthlyDayMode) {
+            MonthlyDayMode.DAYS -> when {
+                spec.monthDays.isEmpty() -> return "Pick at least one day of the month."
+                spec.monthDays.any { it !in 1..31 } ->
+                    return "Days of the month must be between 1 and 31."
+            }
+            MonthlyDayMode.NTH_WEEKDAY -> when {
+                spec.nthWeekday == null -> return "Pick a weekday."
+                spec.nthOrdinal !in NTH_ORDINALS -> return "Pick which weekday occurrence."
+            }
+            MonthlyDayMode.LAST_DAY -> Unit
+        }
+        PresetKind.CUSTOM -> return if (spec.custom.isBlank()) "A schedule is required." else null
     }
-    PresetKind.CUSTOM -> if (spec.custom.isBlank()) "A schedule is required." else null
+    if (spec.kind == PresetKind.MONTHLY) {
+        when {
+            spec.monthMode == MonthMode.ONLY && spec.selectedMonths.none { it in 1..12 } ->
+                return "Pick at least one month."
+            spec.monthMode == MonthMode.EXCEPT && spec.selectedMonths.none { it in 1..12 } ->
+                return "Pick at least one month to skip."
+            spec.monthMode == MonthMode.EXCEPT && spec.selectedMonths.count { it in 1..12 } >= 12 ->
+                return "Keep at least one month."
+        }
+    }
+    return when (spec.endMode) {
+        EndMode.NEVER -> null
+        EndMode.ON_DATE -> when {
+            !Dates.isValidDate(spec.endDate) -> "Pick an end date."
+            dtstart != null && Dates.isValidDate(dtstart) && spec.endDate < dtstart ->
+                "End date must not be before the start date."
+            else -> null
+        }
+        EndMode.AFTER_COUNT -> if (spec.endCount < 1) "Enter how many times it should repeat." else null
+    }
 }
 
 /**
  * Parse the subset of RRULEs the simple builder can round-trip. Returns null
- * for custom/advanced rules (COUNT, UNTIL, BYSETPOS, ordinals, negative days,
- * etc.), which stay on the raw RRULE editor instead of being silently changed.
+ * for custom/advanced rules (BYWEEKNO, BYYEARDAY, multi-weekday BYSETPOS,
+ * EXDATE, etc.), which stay on the raw RRULE editor instead of being silently
+ * changed.
  */
 fun parseScheduleSpec(rrule: String): ScheduleSpec? {
     val raw = rrule.trim()
@@ -143,13 +245,23 @@ fun parseScheduleSpec(rrule: String): ScheduleSpec? {
         if (key in parts) return null
         parts[key] = value
     }
-    val allowed = setOf("FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH")
+    val allowed = setOf("FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "BYSETPOS", "COUNT", "UNTIL")
     if (parts.keys.any { it !in allowed }) return null
 
     val freq = parts["FREQ"]?.uppercase() ?: return null
     val interval = parts["INTERVAL"]?.let { value ->
         value.toIntOrNull()?.takeIf { it >= 1 } ?: return null
     } ?: 1
+    val count = parts["COUNT"]?.let { value ->
+        value.toIntOrNull()?.takeIf { it >= 1 } ?: return null
+    }
+    val until = parts["UNTIL"]?.let { value -> parseUntilDate(value) ?: return null }
+    if (count != null && until != null) return null
+    val endMode = when {
+        count != null -> EndMode.AFTER_COUNT
+        until != null -> EndMode.ON_DATE
+        else -> EndMode.NEVER
+    }
     val byMonth = parts["BYMONTH"]?.let { value ->
         val list = value.split(",").map { token ->
             token.trim().toIntOrNull()?.takeIf { it in 1..12 } ?: return null
@@ -159,38 +271,65 @@ fun parseScheduleSpec(rrule: String): ScheduleSpec? {
     }
     val byDay = parts["BYDAY"]?.let { value ->
         val tokens = value.split(",").map { token ->
-            val code = token.trim().uppercase()
-            WEEKDAYS_LIST.firstOrNull { it.code == code } ?: return null
+            parseWeekdayToken(token) ?: return null
         }
-        if (tokens.isEmpty() || tokens.distinct().size != tokens.size) return null
-        tokens.toSet()
+        if (tokens.isEmpty() || tokens.map { it.first }.distinct().size != tokens.size) return null
+        tokens
+    }
+    val bySetPos = parts["BYSETPOS"]?.let { value ->
+        val values = value.split(",").map { token ->
+            token.trim().toIntOrNull()?.takeIf { it in -366..366 && it != 0 } ?: return null
+        }
+        if (values.size != 1) return null
+        values.single()
     }
     val byMonthDay = parts["BYMONTHDAY"]?.let { value ->
         val tokens = value.split(",").map { token ->
-            token.trim().toIntOrNull()?.takeIf { it in 1..31 } ?: return null
+            token.trim().toIntOrNull()?.takeIf { it in -31..31 && it != 0 } ?: return null
         }
-        if (tokens.isEmpty() || tokens.distinct().size != tokens.size) return null
-        tokens.toSet()
+        val distinct = tokens.distinct()
+        if (tokens.size != distinct.size) return null
+        if (distinct.any { it < 0 } && distinct != listOf(-1)) return null
+        distinct.toSet()
     }
 
     return when (freq) {
         "DAILY" -> {
-            if (byDay != null || byMonthDay != null || byMonth != null) return null
-            ScheduleSpec(kind = PresetKind.DAILY, interval = interval)
+            if (byDay != null || byMonthDay != null || byMonth != null || bySetPos != null) return null
+            ScheduleSpec(
+                kind = PresetKind.DAILY,
+                interval = interval,
+                endMode = endMode,
+                endDate = until.orEmpty(),
+                endCount = count ?: 0,
+            )
         }
         "WEEKLY" -> {
-            if (byMonth != null || byMonthDay != null || byDay == null) return null
+            if (byMonth != null || byMonthDay != null || bySetPos != null || byDay == null) return null
+            if (byDay.any { it.second != null }) return null
+            val days = byDay.map { it.first }.toSet()
             val weekdays = setOf(
                 WeekdayKey.MO, WeekdayKey.TU, WeekdayKey.WE, WeekdayKey.TH, WeekdayKey.FR,
             )
-            if (interval == 1 && byDay == weekdays) {
-                ScheduleSpec(kind = PresetKind.WEEKDAYS)
+            if (interval == 1 && days == weekdays) {
+                ScheduleSpec(
+                    kind = PresetKind.WEEKDAYS,
+                    endMode = endMode,
+                    endDate = until.orEmpty(),
+                    endCount = count ?: 0,
+                )
             } else {
-                ScheduleSpec(kind = PresetKind.WEEKLY, days = byDay, interval = interval)
+                ScheduleSpec(
+                    kind = PresetKind.WEEKLY,
+                    days = days,
+                    interval = interval,
+                    endMode = endMode,
+                    endDate = until.orEmpty(),
+                    endCount = count ?: 0,
+                )
             }
         }
         "MONTHLY" -> {
-            if (byDay != null || byMonthDay == null) return null
             val allMonths = (1..12).toSet()
             val mode: MonthMode
             val selected: Set<Int>
@@ -208,16 +347,78 @@ fun parseScheduleSpec(rrule: String): ScheduleSpec? {
                     selected = allMonths - byMonth
                 }
             }
+
+            val dayMode: MonthlyDayMode
+            val monthDays: Set<Int>
+            val nthWeekday: WeekdayKey?
+            val nthOrdinal: Int
+            when {
+                byDay != null -> {
+                    if (byMonthDay != null || byDay.size != 1) return null
+                    val (weekday, tokenOrdinal) = byDay.single()
+                    val ordinal = when {
+                        bySetPos != null -> {
+                            if (tokenOrdinal != null) return null
+                            bySetPos
+                        }
+                        tokenOrdinal != null -> tokenOrdinal
+                        else -> return null
+                    }
+                    if (ordinal !in NTH_ORDINALS) return null
+                    dayMode = MonthlyDayMode.NTH_WEEKDAY
+                    monthDays = emptySet()
+                    nthWeekday = weekday
+                    nthOrdinal = ordinal
+                }
+                bySetPos != null -> return null
+                byMonthDay == setOf(-1) -> {
+                    dayMode = MonthlyDayMode.LAST_DAY
+                    monthDays = emptySet()
+                    nthWeekday = null
+                    nthOrdinal = 1
+                }
+                byMonthDay != null && byMonthDay.all { it in 1..31 } -> {
+                    dayMode = MonthlyDayMode.DAYS
+                    monthDays = byMonthDay
+                    nthWeekday = null
+                    nthOrdinal = 1
+                }
+                else -> return null
+            }
             ScheduleSpec(
                 kind = PresetKind.MONTHLY,
-                monthDays = byMonthDay,
+                monthDays = monthDays,
                 monthMode = mode,
                 selectedMonths = selected,
                 interval = interval,
+                monthlyDayMode = dayMode,
+                nthWeekday = nthWeekday,
+                nthOrdinal = nthOrdinal,
+                endMode = endMode,
+                endDate = until.orEmpty(),
+                endCount = count ?: 0,
             )
         }
         else -> null
     }
+}
+
+private fun parseWeekdayToken(token: String): Pair<WeekdayKey, Int?>? {
+    val match = Regex("""^([+-]?\d+)?(MO|TU|WE|TH|FR|SA|SU)$""", RegexOption.IGNORE_CASE)
+        .matchEntire(token.trim()) ?: return null
+    val rawOrdinal = match.groupValues[1]
+    val ordinal = if (rawOrdinal.isEmpty()) null else (rawOrdinal.toIntOrNull() ?: return null)
+    val code = match.groupValues[2].uppercase()
+    val weekday = WEEKDAYS_LIST.firstOrNull { it.code == code } ?: return null
+    return weekday to ordinal
+}
+
+private fun parseUntilDate(value: String): LocalDate? {
+    val head = if (value.length >= 8) value.substring(0, 8) else value
+    val digits = head.filter { it.isDigit() }
+    if (digits.length != 8) return null
+    val date = "${digits.substring(0, 4)}-${digits.substring(4, 6)}-${digits.substring(6, 8)}"
+    return date.takeIf { Dates.isValidDate(it) }
 }
 
 /** One-line human description of an RRULE value, for lists and previews. */
@@ -229,31 +430,84 @@ fun describeRRule(rrule: String, calendar: CalendarKind = CalendarKind.GREGORIAN
         ?.split(",")
         ?.mapNotNull { it.toIntOrNull() }
     val monthNote = describeMonthFilter(byMonth, calendar).let { if (it.isEmpty()) "" else " · $it" }
+    val endNote = describeEnd(upper)
+    val suffix = monthNote + endNote
 
     if (upper.startsWith("FREQ=DAILY")) {
-        if (interval == null || interval == "1") return "Every day$monthNote"
-        return "${every}days$monthNote"
+        if (interval == null || interval == "1") return "Every day$suffix"
+        return "${every}days$suffix"
     }
-    val byday = Regex("BYDAY=([A-Z,]+)").find(upper)?.groupValues?.get(1)
+    val bydayRaw = Regex("BYDAY=([A-Z0-9,+-]+)").find(upper)?.groupValues?.get(1)
     if (
         upper.startsWith("FREQ=WEEKLY") &&
-        byday == "MO,TU,WE,TH,FR" &&
+        bydayRaw == "MO,TU,WE,TH,FR" &&
         (interval == null || interval == "1")
-    ) return "Weekdays$monthNote"
-    if (upper.startsWith("FREQ=WEEKLY") && byday != null) {
-        val labels = byday.split(",").joinToString(", ") { code ->
+    ) return "Weekdays$suffix"
+    if (upper.startsWith("FREQ=WEEKLY") && bydayRaw != null) {
+        val labels = bydayRaw.split(",").joinToString(", ") { code ->
             WEEKDAYS_LIST.firstOrNull { it.code == code }?.label ?: code
         }
         val unit = if (interval != null && interval != "1") "weeks" else "week"
-        return "$every$unit · $labels$monthNote"
+        return "$every$unit · $labels$suffix"
     }
-    val bymonthday = Regex("BYMONTHDAY=([-\\d,]+)").find(upper)?.groupValues?.get(1)
-    if (upper.startsWith("FREQ=MONTHLY") && bymonthday != null) {
-        val days = bymonthday.split(",").joinToString(", ") { ordinal(it.toIntOrNull() ?: 0) }
-        val unit = if (interval != null && interval != "1") "months" else "month"
-        return "$every$unit · $days$monthNote"
+    if (upper.startsWith("FREQ=MONTHLY")) {
+        val bymonthday = Regex("BYMONTHDAY=([-\\d,]+)").find(upper)?.groupValues?.get(1)
+        if (bymonthday != null) {
+            val tokens = bymonthday.split(",")
+            val days = if (tokens == listOf("-1")) {
+                "last day"
+            } else {
+                tokens.joinToString(", ") { ordinal(it.toIntOrNull() ?: 0) }
+            }
+            val unit = if (interval != null && interval != "1") "months" else "month"
+            return "$every$unit · $days$suffix"
+        }
+        val bySetPos = Regex("BYSETPOS=([+-]?\\d+)").find(upper)?.groupValues?.get(1)?.toIntOrNull()
+        val tokens = bydayRaw?.split(",").orEmpty()
+        if (tokens.size == 1) {
+            val token = tokens.single()
+            val match = Regex("""^([+-]?\d+)?(MO|TU|WE|TH|FR|SA|SU)$""").matchEntire(token)
+            if (match != null) {
+                val ordinal = when {
+                    bySetPos != null -> bySetPos
+                    match.groupValues[1].isNotEmpty() -> match.groupValues[1].toIntOrNull()
+                    else -> null
+                }
+                if (ordinal != null) {
+                    val day = WEEKDAYS_LIST.firstOrNull { it.code == match.groupValues[2] }
+                    val dayName = day?.let { WEEKDAY_FULL_NAMES[it] } ?: match.groupValues[2]
+                    val unit = if (interval != null && interval != "1") "months" else "month"
+                    return "$every$unit · ${ordinalWord(ordinal)} $dayName$suffix"
+                }
+            }
+        }
     }
     return rrule
+}
+
+private fun describeEnd(upper: String): String {
+    val count = Regex("(?:^|;)COUNT=(\\d+)").find(upper)?.groupValues?.get(1)?.toIntOrNull()
+    if (count != null) {
+        return if (count == 1) " · once" else " · $count times"
+    }
+    val until = Regex("(?:^|;)UNTIL=([0-9TZ]+)").find(upper)?.groupValues?.get(1)
+    val date = until?.let { parseUntilDate(it) }
+    if (date != null) {
+        val parsed = Dates.parseDate(date)
+        val month = calendarMonthName(parsed.monthValue, CalendarKind.GREGORIAN)
+        return " · until ${parsed.dayOfMonth} $month ${parsed.year}"
+    }
+    return ""
+}
+
+private fun ordinalWord(ordinal: Int): String = when (ordinal) {
+    -1 -> "last"
+    1 -> "first"
+    2 -> "second"
+    3 -> "third"
+    4 -> "fourth"
+    5 -> "fifth"
+    else -> if (ordinal < 0) "last" else "${ordinal}th"
 }
 
 private fun describeMonthFilter(months: List<Int>?, calendar: CalendarKind): String {
@@ -268,6 +522,7 @@ private fun describeMonthFilter(months: List<Int>?, calendar: CalendarKind): Str
 }
 
 private fun ordinal(n: Int): String {
+    if (n == -1) return "last day"
     val suffix = when {
         n % 100 in 11..13 -> "th"
         n % 10 == 1 -> "st"
@@ -285,3 +540,32 @@ fun parseMonthDays(text: String): List<Int> =
         .filter { it in 1..31 }
         .distinct()
         .sorted()
+
+/**
+ * The next few dates a rule will produce on or after [from], for the schedule
+ * builder's live preview. Uses the single RRULE expander; invalid rules simply
+ * preview as empty. Bounded by [horizonYears] so sparse rules (29 February,
+ * every 5 years) still find their next date without unbounded work.
+ */
+fun upcomingOccurrences(
+    rrule: String,
+    dtstart: LocalDate,
+    calendar: CalendarKind = CalendarKind.GREGORIAN,
+    from: LocalDate,
+    limit: Int = 3,
+    horizonYears: Long = 12,
+): List<LocalDate> {
+    if (limit <= 0 || rrule.isBlank()) return emptyList()
+    if (!Dates.isValidDate(dtstart) || !Dates.isValidDate(from)) return emptyList()
+    val startDate = Dates.parseDate(dtstart)
+    val fromDate = Dates.parseDate(from)
+    val searchFrom = if (fromDate.isBefore(startDate)) startDate else fromDate
+    val horizon = Dates.formatDate(searchFrom.plusYears(horizonYears.coerceAtLeast(1)))
+    return try {
+        expandRRule(rrule, dtstart, Dates.formatDate(searchFrom), horizon, calendar)
+            .filter { it >= Dates.formatDate(fromDate) }
+            .take(limit)
+    } catch (e: InvalidRRuleError) {
+        emptyList()
+    }
+}

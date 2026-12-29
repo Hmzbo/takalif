@@ -328,6 +328,13 @@ class GeneratorTest {
         assertEquals(0, plan(rules = listOf(testRule(active = false)), versions = DAILY).toInsert.size)
     }
 
+    @Test fun ignoresPausedRules() {
+        assertEquals(
+            0,
+            plan(rules = listOf(testRule().copy(paused = true)), versions = DAILY).toInsert.size,
+        )
+    }
+
     // ---- schedule versioning: history must survive edits ---------------------
 
     @Test fun moneyTestDoesNotReinterpretPastOccurrencesWhenLoosened() {

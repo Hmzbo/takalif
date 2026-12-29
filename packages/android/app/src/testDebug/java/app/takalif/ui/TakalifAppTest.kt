@@ -50,6 +50,9 @@ class TakalifAppTest {
 
     private fun waitForText(text: String) {
         composeRule.waitUntil(5_000) {
+            // Pump the main looper so Room continuations posted from its query
+            // executor can run while we poll under Robolectric.
+            composeRule.waitForIdle()
             composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -94,6 +97,7 @@ class TakalifAppTest {
             }
         }
         waitForTabSelected(Tab.TODAY)
+        composeRule.waitForIdle()
         waitForText("New task")
 
         composeRule.onRoot().performTouchInput { swipeLeft() }

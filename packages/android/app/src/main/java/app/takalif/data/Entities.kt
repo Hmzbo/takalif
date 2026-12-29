@@ -50,6 +50,8 @@ data class RuleEntity(
     @ColumnInfo(name = "track_streak") val trackStreak: Boolean,
     val category: String?,
     val active: Boolean,
+    val paused: Boolean = false,
+    @ColumnInfo(name = "paused_from") val pausedFrom: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: String,
     @ColumnInfo(name = "updated_at") val updatedAt: String,
 )
