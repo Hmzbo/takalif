@@ -1,6 +1,9 @@
 package app.takalif.ui
 
+import android.os.Build
 import android.text.format.DateFormat
+import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -77,6 +80,16 @@ fun statusLabel(status: OccurrenceStatus): String = when (status) {
     OccurrenceStatus.SKIPPED -> "Skipped"
 }
 
+/** Short confirmation haptic after a successful ledger action. */
+fun View.performConfirmHaptic() {
+    val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        HapticFeedbackConstants.CONFIRM
+    } else {
+        HapticFeedbackConstants.VIRTUAL_KEY
+    }
+    performHapticFeedback(constant)
+}
+
 /**
  * Shape cue for a status, drawn with the status colour: check for done, cross
  * for missed, dash for skipped, hollow ring for pending. Never colour alone.
@@ -87,8 +100,9 @@ fun StatusGlyph(
     modifier: Modifier = Modifier,
     size: Dp = 14.dp,
     contentDescription: String? = null,
+    tint: Color? = null,
 ) {
-    val color = statusColor(status)
+    val color = tint ?: statusColor(status)
     val semanticsModifier = if (contentDescription != null) {
         Modifier.semantics { this.contentDescription = contentDescription }
     } else {

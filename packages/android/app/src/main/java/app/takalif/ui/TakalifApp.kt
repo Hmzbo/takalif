@@ -7,22 +7,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -76,23 +81,36 @@ fun TakalifApp(
 
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { Tab.entries.size })
+    val snackbarHostState = remember { SnackbarHostState() }
     var todayDate by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // Full-screen task form destination (New or Edit), shared by Today and Tasks.
+    // Full-screen task form destination (New, template or Edit), shared by Today and Tasks.
     var formOpen by rememberSaveable { mutableStateOf(false) }
     var editingRuleId by rememberSaveable { mutableStateOf<String?>(null) }
+    var templateId by rememberSaveable { mutableStateOf<String?>(null) }
     val editingRule: Rule? = editingRuleId?.let { id -> state.rules.firstOrNull { it.id == id } }
+    val formTemplate: QuickTaskTemplate? = templateId?.let { id ->
+        QUICK_TASK_TEMPLATES.firstOrNull { it.id == id }
+    }
     val openNewTask: () -> Unit = {
         editingRuleId = null
+        templateId = null
+        formOpen = true
+    }
+    val openTemplateTask: (QuickTaskTemplate) -> Unit = { template ->
+        editingRuleId = null
+        templateId = template.id
         formOpen = true
     }
     val openEditTask: (Rule) -> Unit = { rule ->
+        templateId = null
         editingRuleId = rule.id
         formOpen = true
     }
     val closeForm: () -> Unit = {
         formOpen = false
         editingRuleId = null
+        templateId = null
     }
 
     // If the rule being edited disappeared (e.g. restore replaced the dataset),
@@ -131,6 +149,14 @@ fun TakalifApp(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            if (!formOpen && pagerState.currentPage == Tab.TODAY.ordinal) {
+                FloatingActionButton(onClick = openNewTask) {
+                    Icon(Icons.Default.Add, contentDescription = "New task")
+                }
+            }
+        },
         bottomBar = {
             if (!formOpen) {
                 NavigationBar {
@@ -166,6 +192,8 @@ fun TakalifApp(
                         onDateChange = { todayDate = it },
                         onMutated = onMutated,
                         onNewTask = openNewTask,
+                        onCreateFromTemplate = openTemplateTask,
+                        snackbarHostState = snackbarHostState,
                     )
                     Tab.CALENDAR -> CalendarScreen(
                         repo = viewModel.repo,
@@ -216,9 +244,13 @@ fun TakalifApp(
                             rule = editingRule,
                             today = state.today.orEmpty(),
                             defaultCalendar = state.settings?.defaultCalendar ?: CalendarKind.GREGORIAN,
+                            template = formTemplate,
                             onSaved = {
                                 closeForm()
                                 viewModel.onMutated()
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Task saved.")
+                                }
                             },
                             onCancel = closeForm,
                         )

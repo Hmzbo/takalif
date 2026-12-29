@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
@@ -79,7 +80,7 @@ class TodayScreenTest {
             composeRule.onAllNodesWithText("Workout").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Workout").assertIsDisplayed()
-        composeRule.onNodeWithText("Done").performClick()
+        composeRule.onNodeWithContentDescription("Mark Workout done").performClick()
         // onMutated fires only after the repo call (including its trailing
         // materialize) has finished, so nothing is still touching the database
         // when the test tears down.
@@ -87,5 +88,27 @@ class TodayScreenTest {
         composeRule.waitForIdle()
         val occ = runBlocking { repo.occurrencesOn("2026-09-30").single() }
         assertEquals(OccurrenceStatus.DONE, occ.status)
+    }
+
+    @Test
+    fun emptyFirstRunShowsTemplatesAndNewTaskButton() {
+        val repo = newRepo()
+        composeRule.setContent {
+            TakalifTheme(dynamicColor = false) {
+                TodayScreen(
+                    repo = repo,
+                    refreshToken = 0,
+                    date = "2026-09-30",
+                    onDateChange = {},
+                    onMutated = {},
+                    onNewTask = {},
+                )
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("New task").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Start with a template").assertExists()
+        composeRule.onNodeWithText("Workout · Mon, Wed, Fri").assertExists()
     }
 }
