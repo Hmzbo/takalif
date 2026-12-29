@@ -6,18 +6,19 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -55,22 +56,30 @@ import kotlinx.coroutines.launch
  * rollover, default calendar, window bounds), Time away (skip periods),
  * local reminder status and Backup & export.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     repo: TakalifRepository,
     refreshToken: Int,
     onMutated: () -> Unit,
+    initialSettings: Settings? = null,
+    initialSkipPeriods: List<SkipPeriod>? = null,
 ) {
-    var settings by remember { mutableStateOf<Settings?>(null) }
-    var periods by remember { mutableStateOf<List<SkipPeriod>>(emptyList()) }
+    var settings by remember { mutableStateOf(initialSettings) }
+    var periods by remember { mutableStateOf(initialSkipPeriods ?: emptyList()) }
 
-    var initialized by rememberSaveable { mutableStateOf(false) }
-    var timezone by rememberSaveable { mutableStateOf("") }
-    var dayRollover by rememberSaveable { mutableStateOf("04:00") }
-    var defaultCalendar by rememberSaveable { mutableStateOf(CalendarKind.GREGORIAN) }
-    var lookback by rememberSaveable { mutableStateOf("30") }
-    var lookahead by rememberSaveable { mutableStateOf("14") }
+    var initialized by rememberSaveable { mutableStateOf(initialSettings != null) }
+    var timezone by rememberSaveable { mutableStateOf(initialSettings?.timezone ?: "") }
+    var dayRollover by rememberSaveable { mutableStateOf(initialSettings?.dayRollover ?: "04:00") }
+    var defaultCalendar by rememberSaveable {
+        mutableStateOf(initialSettings?.defaultCalendar ?: CalendarKind.GREGORIAN)
+    }
+    var lookback by rememberSaveable {
+        mutableStateOf(initialSettings?.lookbackDays?.toString() ?: "30")
+    }
+    var lookahead by rememberSaveable {
+        mutableStateOf(initialSettings?.lookaheadDays?.toString() ?: "14")
+    }
 
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -115,50 +124,51 @@ fun SettingsScreen(
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            "Settings",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-        )
-
-        // ---- General -------------------------------------------------------
-        Text("General", style = MaterialTheme.typography.titleMedium)
-        TimezoneField(
-            value = timezone,
-            onValueChange = { timezone = it },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        TimeField(
-            label = "Day rollover",
-            value = dayRollover,
-            onValueChange = { dayRollover = it },
-            supportingText = "A day labelled D stays open until this time on D+1. Without it, everything done after dinner counts as missed.",
-            clearable = false,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Text("Default calendar", style = MaterialTheme.typography.bodyMedium)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CALENDAR_KINDS.forEach { kind ->
-                FilterChip(
-                    selected = defaultCalendar == kind,
-                    onClick = { defaultCalendar = kind },
-                    label = { Text(calendarLabel(kind)) },
-                )
-            }
+        item {
+            Text(
+                "Settings",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
         }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // ---- General -------------------------------------------------
+                Text("General", style = MaterialTheme.typography.titleMedium)
+                TimezoneField(
+                    value = timezone,
+                    onValueChange = { timezone = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TimeField(
+                    label = "Day rollover",
+                    value = dayRollover,
+                    onValueChange = { dayRollover = it },
+                    supportingText = "A day labelled D stays open until this time on D+1. Without it, everything done after dinner counts as missed.",
+                    clearable = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Text("Default calendar", style = MaterialTheme.typography.bodyMedium)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    CALENDAR_KINDS.forEach { kind ->
+                        FilterChip(
+                            selected = defaultCalendar == kind,
+                            onClick = { defaultCalendar = kind },
+                            label = { Text(calendarLabel(kind)) },
+                        )
+                    }
+                }
         Text(
             "Display preference and the default for new tasks. Tasks may each use any calendar.",
             style = MaterialTheme.typography.bodySmall,
@@ -218,9 +228,11 @@ fun SettingsScreen(
             enabled = !saving,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (saving) "Saving…" else "Save settings") }
+            }
+        }
 
-        Spacer(Modifier.height(8.dp))
-
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // ---- Reminders -----------------------------------------------------
         Text("Reminders", style = MaterialTheme.typography.titleMedium)
         Text(
@@ -277,8 +289,11 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(Modifier.height(8.dp))
+            }
+        }
 
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // ---- Time away -----------------------------------------------------
         Text("Time away", style = MaterialTheme.typography.titleMedium)
         Text(
@@ -370,11 +385,16 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (skipBusy) "Adding…" else "Add time away") }
 
-        Spacer(Modifier.height(24.dp))
+            }
+        }
 
-        BackupSection(repo = repo, onMutated = onMutated)
+        item {
+            BackupSection(repo = repo, onMutated = onMutated)
+        }
 
-        Spacer(Modifier.height(24.dp))
+        item {
+            Spacer(Modifier.height(24.dp))
+        }
     }
 
     confirmDelete?.let { period ->

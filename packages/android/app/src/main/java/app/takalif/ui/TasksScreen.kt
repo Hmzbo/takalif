@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -66,28 +67,24 @@ import app.takalif.data.UpdateRuleInput
 import kotlinx.coroutines.launch
 
 /**
- * Recurring tasks: the list of rules (active + archived) and the create/edit
- * form. Edits that change the schedule open a new version from "Effective
- * from"; settled history is never rewritten.
+ * Recurring tasks: the list of rules (active + archived). Creating or editing
+ * is handled by the app shell through a full-screen TaskFormScreen destination
+ * so Today and Tasks share the same one-tap flow.
  */
 @Composable
 fun TasksScreen(
     repo: TakalifRepository,
     refreshToken: Int,
     onMutated: () -> Unit,
+    onNewTask: () -> Unit = {},
+    onEditRule: (Rule) -> Unit = {},
 ) {
     var rules by remember { mutableStateOf<List<Rule>?>(null) }
-    var today by remember { mutableStateOf("") }
-    var defaultCalendar by remember { mutableStateOf(CalendarKind.GREGORIAN) }
-    var creating by rememberSaveable { mutableStateOf(false) }
-    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmArchive by remember { mutableStateOf<Rule?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(refreshToken) {
-        today = repo.today()
-        defaultCalendar = repo.settings().defaultCalendar
         rules = repo.rules(includeArchived = true)
     }
 
@@ -96,26 +93,6 @@ fun TasksScreen(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
-        return
-    }
-
-    val editing = editingId?.let { id -> loaded.firstOrNull { it.id == id } }
-    if (creating || editing != null) {
-        TaskForm(
-            repo = repo,
-            rule = editing,
-            today = today,
-            defaultCalendar = defaultCalendar,
-            onSaved = {
-                creating = false
-                editingId = null
-                onMutated()
-            },
-            onCancel = {
-                creating = false
-                editingId = null
-            },
-        )
         return
     }
 
@@ -142,7 +119,7 @@ fun TasksScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Button(onClick = { creating = true }) {
+            Button(onClick = onNewTask) {
                 Icon(Icons.Default.Add, contentDescription = null)
                 Spacer(Modifier.width(4.dp))
                 Text("New task")
@@ -187,7 +164,7 @@ fun TasksScreen(
         active.forEach { rule ->
             TaskCard(
                 rule = rule,
-                onEdit = { editingId = rule.id },
+                onEdit = { onEditRule(rule) },
                 onArchive = { confirmArchive = rule },
             )
         }
@@ -306,7 +283,7 @@ private fun TaskCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TaskForm(
+internal fun TaskFormScreen(
     repo: TakalifRepository,
     rule: Rule?,
     today: String,
@@ -354,6 +331,7 @@ private fun TaskForm(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

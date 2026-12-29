@@ -45,4 +45,17 @@ class DatesTest {
         assertEquals("2026-10-12", Timezones.todayInTimeZone("Europe/Warsaw", now))
         assertEquals("2026-10-11", Timezones.todayInTimeZone("UTC", now))
     }
+
+    @Test fun rolloverDayChangesAtTheConfiguredBoundary() {
+        // 04:00 in Warsaw (CEST, UTC+2) is 02:00 UTC.
+        val before = java.time.Instant.parse("2026-10-01T01:59:00Z")
+        val at = java.time.Instant.parse("2026-10-01T02:00:00Z")
+        assertEquals("2026-09-30", Timezones.rolloverDay("Europe/Warsaw", "04:00", before))
+        assertEquals("2026-10-01", Timezones.rolloverDay("Europe/Warsaw", "04:00", at))
+        // A midday instant is on the same calendar day.
+        assertEquals(
+            "2026-10-01",
+            Timezones.rolloverDay("UTC", "04:00", java.time.Instant.parse("2026-10-01T12:00:00Z")),
+        )
+    }
 }

@@ -55,11 +55,16 @@ class TasksScreenTest {
         val repo = newRepo()
         composeRule.setContent {
             TakalifTheme(dynamicColor = false) {
-                TasksScreen(repo = repo, refreshToken = 0, onMutated = {})
+                TaskFormScreen(
+                    repo = repo,
+                    rule = null,
+                    today = "2026-09-30",
+                    defaultCalendar = CalendarKind.GREGORIAN,
+                    onSaved = {},
+                    onCancel = {},
+                )
             }
         }
-        waitForText("New task")
-        composeRule.onNodeWithText("New task").performClick()
         waitForText("Every day")
 
         // Weekly on Monday and Friday: nothing is preselected, so the days
@@ -89,11 +94,16 @@ class TasksScreenTest {
         }
         composeRule.setContent {
             TakalifTheme(dynamicColor = false) {
-                TasksScreen(repo = repo, refreshToken = 0, onMutated = {})
+                TaskFormScreen(
+                    repo = repo,
+                    rule = null,
+                    today = "2026-09-30",
+                    defaultCalendar = CalendarKind.ISLAMIC_UMALQURA,
+                    onSaved = {},
+                    onCancel = {},
+                )
             }
         }
-        waitForText("New task")
-        composeRule.onNodeWithText("New task").performClick()
         waitForText("Every day")
         composeRule.onNodeWithText("Hijri · Umm al-Qura")
             .performScrollTo()

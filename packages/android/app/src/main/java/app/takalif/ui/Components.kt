@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,6 +42,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +67,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 fun statusLabel(status: OccurrenceStatus): String = when (status) {
     OccurrenceStatus.PENDING -> "Pending"
@@ -365,6 +369,19 @@ fun timezoneOffsetLabel(id: String, at: Instant = Instant.now()): String {
     return if (offset.totalSeconds == 0) "UTC" else "UTC${offset.id}"
 }
 
+/** Lazily loads and sorts the IANA zone catalog off the main thread. */
+private object TimezoneCatalog {
+    @Volatile
+    private var cached: List<String>? = null
+
+    suspend fun zones(): List<String> = cached ?: withContext(Dispatchers.Default) {
+        cached ?: ZoneId.getAvailableZoneIds()
+            .filterNot { it.startsWith("SystemV/") }
+            .sorted()
+            .also { cached = it }
+    }
+}
+
 /** A timezone picker field backed by a searchable list of IANA zones. */
 @Composable
 fun TimezoneField(
@@ -373,10 +390,12 @@ fun TimezoneField(
     modifier: Modifier = Modifier,
 ) {
     var showPicker by remember { mutableStateOf(false) }
-    val zones = remember {
-        ZoneId.getAvailableZoneIds()
-            .filterNot { it.startsWith("SystemV/") }
-            .sorted()
+    var zones by remember { mutableStateOf<List<String>?>(null) }
+
+    LaunchedEffect(showPicker) {
+        if (showPicker && zones == null) {
+            zones = TimezoneCatalog.zones()
+        }
     }
 
     PickerField(
@@ -398,11 +417,13 @@ fun TimezoneField(
         var query by remember { mutableStateOf("") }
         val now = remember { Instant.now() }
         val needle = query.trim().lowercase()
-        val filtered = remember(needle, zones) {
+        val allZones = zones
+        val filtered = remember(needle, allZones) {
+            val base = allZones.orEmpty()
             if (needle.isEmpty()) {
-                zones
+                base
             } else {
-                zones.filter { id ->
+                base.filter { id ->
                     id.lowercase().contains(needle) ||
                         timezoneCity(id).lowercase().contains(needle)
                 }
@@ -422,7 +443,14 @@ fun TimezoneField(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
-                    if (filtered.isEmpty()) {
+                    if (allZones == null) {
+                        Box(
+                            Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    } else if (filtered.isEmpty()) {
                         Text(
                             "No timezones match \"$query\".",
                             style = MaterialTheme.typography.bodyMedium,

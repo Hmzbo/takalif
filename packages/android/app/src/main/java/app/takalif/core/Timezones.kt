@@ -42,4 +42,22 @@ object Timezones {
 
     fun startOfDayInstant(date: LocalDate, timeZone: String): java.time.Instant =
         zonedTimeToUtc(date, "00:00", timeZone)
+
+    /**
+     * The ledger day that began at the most recent rollover boundary. Before
+     * the rollover time it is yesterday's date; at the rollover it becomes
+     * today. Used as a cache boundary: the set of closed days changes exactly
+     * when this value changes.
+     */
+    fun rolloverDay(timeZone: String, dayRollover: String, now: java.time.Instant): LocalDate {
+        val zone = ZoneId.of(timeZone)
+        val local = now.atZone(zone)
+        val (hh, mm) = parseTime(dayRollover)
+        val date = local.toLocalDate()
+        return if (local.toLocalTime().isBefore(java.time.LocalTime.of(hh, mm))) {
+            date.minusDays(1).toString()
+        } else {
+            date.toString()
+        }
+    }
 }

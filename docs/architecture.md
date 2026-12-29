@@ -80,12 +80,18 @@ input → output rather than through a stack of mocks.
 
 ### `ui/` — Jetpack Compose client
 
-Material 3, dynamic colour, five bottom tabs: **Today**, **Calendar**,
-**Tasks**, **Stats**, **Settings**. `Format.kt` and `CalendarMath.kt` hold
-display-only helpers; screens contain no date arithmetic of their own.
+Material 3, dynamic colour, five swipeable pages: **Today**, **Calendar**,
+**Tasks**, **Stats**, **Settings**, with the bottom bar kept in sync.
+`TakalifViewModel.kt` preloads and shares the small app-wide state (settings,
+today, rules, time away, revision) so switching pages does not re-query it and
+a mutation refreshes once. A full-screen `TaskFormScreen` opens directly from
+Today or Tasks without bouncing through a list. `Format.kt` and `CalendarMath.kt`
+hold display-only helpers; screens contain no date arithmetic of their own.
 `BackupSection.kt` wires JSON backup, CSV ledger and VTODO export plus restore
 through the system file picker (Storage Access Framework), so no storage
-permission is needed and the user chooses the destination.
+permission is needed and the user chooses the destination. Settings is a lazy
+list and the IANA timezone catalog is loaded off the main thread only when the
+picker opens.
 
 ---
 
@@ -141,7 +147,10 @@ generatePlan(
 ```
 
 The repository applies the plan atomically inside a Room transaction. A reader
-therefore never observes a half-materialised window.
+therefore never observes a half-materialised window. Repeated reads reuse a
+memoised plan (a no-op copy after the first pass) until a repository mutation,
+a settings change or the rollover boundary invalidates it, so concurrent reads
+share one generator pass and `ReminderScheduler` does not materialise twice.
 
 **Why run it on every operation?** It is a pure function over a bounded window —
 roughly 45 days of occurrences. That is fast and idempotent, so re-running does

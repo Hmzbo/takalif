@@ -10,10 +10,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModelProvider
 import app.takalif.data.TakalifDatabase
 import app.takalif.data.TakalifRepository
 import app.takalif.ui.TakalifApp
 import app.takalif.ui.TakalifTheme
+import app.takalif.ui.TakalifViewModel
 
 class MainActivity : ComponentActivity() {
 
@@ -37,10 +39,11 @@ class MainActivity : ComponentActivity() {
         pendingDate = intent?.getStringExtra(EXTRA_DATE)
         val db = TakalifDatabase.get(applicationContext)
         val repo = TakalifRepository(db)
+        val viewModel = ViewModelProvider(this, TakalifViewModel.Factory(repo))[TakalifViewModel::class.java]
         setContent {
             TakalifTheme {
                 TakalifApp(
-                    repo = repo,
+                    viewModel = viewModel,
                     initialDate = pendingDate,
                     onDateConsumed = { pendingDate = null },
                 )
