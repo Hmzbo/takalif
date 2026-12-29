@@ -2,7 +2,7 @@ name: Release
 
 # Builds a signed release APK for every vMAJOR.MINOR.PATCH tag and publishes it
 # as a GitHub release. Signing material comes from repository secrets; see
-# docs/releasing.md for the one-time keystore setup.
+# docs.md for the one-time keystore setup.
 on:
   push:
     tags:
@@ -33,7 +33,7 @@ jobs:
           missing=0
           for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             if [ -z "${!name}" ]; then
-              echo "::error::Repository secret $name is not set; see docs/releasing.md."
+              echo "::error::Repository secret $name is not set; see docs.md."
               missing=1
             fi
           done

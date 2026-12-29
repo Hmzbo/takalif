@@ -1,0 +1,161 @@
+# Takalif
+
+Takalif is a **fully offline native Android app** for tracking recurring
+commitments — daily, weekly, monthly — and keeping an honest record of how
+faithfully they were kept. It is built with Kotlin, Jetpack Compose and Room,
+runs entirely on the device, and requests no network permission.
+
+It is deliberately not a calendar, a to-do app, or a quota-based habit tracker.
+
+## How it works
+
+Two ideas stay separate:
+
+- **The rule** — a real calendar schedule, stored as an RFC 5545 `RRULE`
+  (for example "every second Tuesday", "the 1st of the month", "weekdays only",
+  "every 12th–14th except December").
+- **The ledger** — one materialised occurrence for every expected date, kept
+  indefinitely with a status of `pending`, `done`, `missed` or `skipped`.
+
+The app materialises expected occurrences lazily in a bounded window around
+today. Because the expected set is stored rather than reconstructed from what
+was logged, adherence statistics stay correct over time.
+
+### Invariants
+
+- `pending` is the only state automation may change. `done`, `missed` and
+  `skipped` are frozen; while a day is still open the user may reassign them,
+  and excusing a missed day as time away is the one post-close exception.
+- Nothing exists before a rule's `created_date`.
+- Editing a schedule opens a new version effective from a chosen date; settled
+  occurrences keep pointing at the version that produced them, so history is
+  never rewritten.
+- A day labelled `D` stays open until `D + 1` at the stored `day_rollover` time
+  (default `04:00`) in the stored IANA timezone.
+- Timezone is stored app state, auto-detected once on first launch and editable
+  in Settings.
+
+## Features
+
+- **Today** — hero date, seven-day strip, one-tap Done with confirm haptic and
+  Undo snackbar, secondary Missed / Skipped / Excuse actions, locked-day copy,
+  notes, and quick-start templates on first run.
+- **Calendar** — week and month ledger browser with status glyphs; tap any day
+  to open it on Today.
+- **Tasks** — recurring task list with an overflow menu for duplicate,
+  pause/resume and archive, plus restore for archived tasks. The task form has
+  a plain-language schedule builder: daily, weekdays, weekly days, monthly days,
+  nth weekdays and last day of month, optional month filters, and ends
+  never / on date / after N times. It previews the next three occurrence dates.
+  Editing a schedule shows a preview of added, withdrawn and neutralised pending
+  rows before applying the change.
+- **Stats** — adherence, streaks (opt-in per task), trends, and per-task
+  summaries over trailing ranges.
+- **Settings** — stored timezone, day rollover, window days, default calendar,
+  skip periods ("time away"), reminders, backup/restore, CSV and VTODO export.
+
+Skip periods are inclusive date ranges that materialise inside them as
+`skipped`, excluding them from the adherence denominator. Completing one anyway
+promotes it to `done` and counts as a success.
+
+Pausing a rule stops future generation without archiving history; resuming
+records the paused span as per-rule exceptions so it is never backfilled as
+missed. Duplicating creates a fresh rule starting today.
+
+## Statistics
+
+```
+adherence = done / (done + missed)
+```
+
+Pending and skipped occurrences are excluded from the denominator. With nothing
+elapsed, adherence is shown as `—`, never `0%`. Streaks extend on `done`, break
+on `missed`, treat `skipped` as neutral, and ignore pending days.
+
+## Recurrence and calendars
+
+`app.takalif.core.Rrule.kt` is the only file that parses or expands RRULE
+syntax. It supports the RFC 5545 subset the app needs: daily/weekly/monthly/
+yearly frequencies, intervals, `COUNT`, `UNTIL`, `BYMONTH`, `BYMONTHDAY`
+(including negatives), `BYDAY` (including ordinals), `BYSETPOS`, `BYYEARDAY`
+and `WKST`.
+
+Rules carry a per-rule calendar: Gregorian or Hijri (Umm al-Qura, civil and
+tabular). Hijri rules interpret month and day anchors in that calendar and
+convert occurrences back to Gregorian civil dates. All dates are civil
+`YYYY-MM-DD` strings backed by `java.time.LocalDate`, never UTC instants.
+
+## Architecture
+
+```
+packages/android/app/src/main/java/app/takalif/
+  core/           Pure domain: dates, timezones, calendars, RRULE, generator,
+                  statistics, backup/CSV/VTODO interop, schedule text helpers.
+  data/           Room entities, DAOs, schema, migrations and repository.
+  notifications/  Local AlarmManager reminders, receivers and boot rescheduling.
+  ui/             Jetpack Compose screens, view model and shared pickers.
+```
+
+- `app.takalif.core` has no Android or database dependencies; all recurrence,
+  schedule, statistics and backup-validation logic lives there and is covered
+  by pure JVM golden tests.
+- All SQL lives in `data/Daos.kt`; `TakalifRepository` owns transactions,
+  domain mapping and invariants.
+- Materialisation is memoised by day, rollover, settings and a mutation
+  revision. `TakalifViewModel` holds shared app state and screens observe it.
+- Room schema is version 2 (migration adds per-rule pause state). Exported
+  schemas are committed under `packages/android/app/schemas/`. Schema changes
+  bump the version and ship an explicit migration — never destructive.
+
+## Privacy and data
+
+- The ledger lives in one local SQLite database. There are no accounts, no
+  server, no analytics, and no `INTERNET` permission. Android Auto Backup and
+  device-to-device transfer are disabled.
+- **JSON backup** exports and restores the complete dataset with validation
+  before anything is replaced. **CSV** exports the ledger for spreadsheets.
+  **CalDAV `VTODO`** exports schedules with their RRULEs. All use the system
+  file picker.
+- Backups keep the `v0.1.0` field names; paused state is an optional additive
+  field emitted only when paused.
+- Migration policy: **never lose history.** Historical occurrence rows are
+  never dropped or rewritten by a migration.
+
+## Build and test
+
+Requires JDK 21 and the Android SDK (platform 36, build-tools 36.0.0).
+
+```bash
+cd packages/android
+./gradlew test               # debug + release unit tests (JVM + Robolectric)
+./gradlew assembleDebug      # debug APK
+./gradlew assembleDebug assembleRelease --no-daemon
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. CI
+runs `./gradlew test assembleDebug assembleRelease --no-daemon`, uploads the
+debug APK, and gates every pull request. Compose UI tests live under
+`app/src/testDebug/`.
+
+## Releasing
+
+Pushing a tag matching `vMAJOR.MINOR.PATCH` on `main` triggers
+`.github/workflows/release.yml`: it validates four repository secrets
+(`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+`ANDROID_KEY_PASSWORD`), runs tests and `assembleRelease`, verifies the APK
+signature and package/version, and publishes a GitHub release with
+`takalif-vX.Y.Z.apk`.
+
+Local release builds read signing material from `TAKALIF_KEYSTORE_PATH`,
+`TAKALIF_KEYSTORE_PASSWORD`, `TAKALIF_KEY_ALIAS` and `TAKALIF_KEY_PASSWORD`, or
+from an untracked `packages/android/keystore.properties`. Keystore files are
+gitignored and must never be committed. Without credentials the release build
+still runs and produces `app-release-unsigned.apk`. Never move or reuse a
+published release tag.
+
+## Project scope and history
+
+The frozen TypeScript server/PWA/desktop/companion line is kept at git tag
+`v0.1.0` and is not developed on `main`; the Android app is the whole product.
+Out of scope by design: one-off tasks, meetings, quotas ("3x per week"), default
+streaks, accounts, sync, cloud features and servers.

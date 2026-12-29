@@ -3,8 +3,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- A check drawn as one continuous stroke: the commitment, kept.
-         Matches docs/assets/icon.svg, inset to the adaptive-icon safe zone. -->
+    <!-- A check drawn as one continuous stroke: the commitment, kept,
+         inset to the adaptive-icon safe zone. -->
     <path
         android:pathData="M36.4,55.6 L49.2,68.4 L71.6,39.6"
         android:fillColor="@android:color/transparent"

@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/assets/icon.svg" alt="Takalif logo" width="120">
-</p>
-
 <h1 align="center">Takalif</h1>
 
 <p align="center">
@@ -118,8 +114,7 @@ it with `adb install -r app/build/outputs/apk/debug/app-debug.apk` or copy it to
 the phone. CI runs the same tests and uploads the debug APK as a build artifact.
 
 Release builds are signed and published by the tag-triggered workflow; see
-[`docs/releasing.md`](docs/releasing.md) for signing setup and how to cut a
-release.
+[`docs.md`](docs.md#releasing) for signing setup and how to cut a release.
 
 ### Previous release: `v0.1.0` (server era, frozen)
 
@@ -127,9 +122,8 @@ The Docker/PWA/Windows-desktop/server release is frozen at the
 [`v0.1.0` tag](https://github.com/Hmzbo/takalif/releases/tag/v0.1.0) and the
 [releases page](https://github.com/Hmzbo/takalif/releases). Its code, Docker and
 desktop instructions, server configuration and server-side reminder docs live
-there; it is kept for existing users and is not developed on `main` (see
-[ADR 0020](docs/adr/0020-edge-only-android-app.md)). JSON backups move between
-that release and the Android app in both directions.
+there; it is kept for existing users and is not developed on `main`. JSON
+backups move between that release and the Android app in both directions.
 
 ---
 
@@ -157,9 +151,8 @@ Streaks, when enabled for a task: `done` extends the run, `missed` breaks it,
 Kotlin and Jetpack Compose over a Room database on the device. The domain core
 (ledger, generator, statistics), all five screens (Today, Calendar, Tasks, Stats,
 Settings), local reminder notifications and backup/export are in place; the
-server-era TypeScript line was frozen at `v0.1.0` and removed from `main`
-(see [`docs/mobile-overhaul-plan.md`](docs/mobile-overhaul-plan.md)). Signed
-releases are built by the tag-triggered workflow and published on the
+server-era TypeScript line was frozen at `v0.1.0` and removed from `main`.
+Signed releases are built by the tag-triggered workflow and published on the
 [releases page](https://github.com/Hmzbo/takalif/releases).
 
 Built as a personal tool first, released openly in the hope it is useful to
@@ -169,18 +162,8 @@ someone else.
 
 ## Documentation
 
-Full technical documentation for engineers, including the architecture, the data
-model, and the reasoning behind each decision:
-
-- [`docs/overview.md`](docs/overview.md) — the idea, and what it deliberately is not
-- [`docs/requirements.md`](docs/requirements.md) — functional and non-functional requirements
-- [`docs/features.md`](docs/features.md) — feature-level behaviour
-- [`docs/architecture.md`](docs/architecture.md) — app layers, data flow and deployment
-- [`docs/data-model.md`](docs/data-model.md) — entities, schema, and the invariants that protect your data
-- [`docs/statistics.md`](docs/statistics.md) — the adherence formulas, worked through
-- [`docs/calendars.md`](docs/calendars.md) — recurrence and Gregorian + Hijri support
-- [`docs/releasing.md`](docs/releasing.md) — signing setup and cutting a release APK
-- [`docs/adr/`](docs/adr/index.md) — architecture decision records
+See [`docs.md`](docs.md) for an overall overview of the app, its architecture,
+invariants, data and privacy model, build instructions and release process.
 
 ---
 
