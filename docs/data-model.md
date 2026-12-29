@@ -40,6 +40,8 @@ Room schema is committed under `packages/android/app/schemas/`.
 | `calendar` | TEXT | Per-rule calendar. See [ADR 0005](adr/0005-multi-calendar-support.md) |
 | `category` | TEXT | |
 | `active` | INTEGER | Soft delete. History is always preserved |
+| `paused` | INTEGER | Temporarily stops generation without archiving (schema v2, default 0) |
+| `paused_from` | TEXT | Local civil date the current pause began; null when running (schema v2) |
 | `created_at` / `updated_at` | TEXT | ISO timestamps |
 
 Indexed on `active`.
@@ -254,4 +256,6 @@ occurrence data requires an ADR and a review.
 
 JSON backups keep the `v0.1.0` field names (camelCase) so a backup exported from
 the frozen server line restores on the device, and vice versa; see
-[ADR 0007](adr/0007-data-portability.md).
+[ADR 0007](adr/0007-data-portability.md). One additive Android field exists:
+`paused` is emitted on a rule only when it is true, and an older backup without
+it restores as un-paused (see [ADR 0021](adr/0021-pausing-rules.md)).

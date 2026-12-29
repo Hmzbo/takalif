@@ -14,6 +14,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -397,6 +398,114 @@ class TakalifRepositoryTest {
         val remaining = repo.allOccurrences().filter { it.ruleId == rule.id }
         assertEquals(pastCount, remaining.size)
         assertTrue(remaining.none { it.scheduledDate > "2026-09-30" })
+    }
+
+    @Test
+    fun setRulePausedStopsGenerationAndResumeRestoresIt() = runBlocking {
+        val rule = createDaily()
+        val futureBefore = repo.allOccurrences()
+            .filter { it.ruleId == rule.id && it.scheduledDate > "2026-09-30" }
+        assertTrue(futureBefore.isNotEmpty())
+
+        assertTrue(repo.setRulePaused(rule.id, true))
+        val pausedRule = repo.rules(includeArchived = true).single { it.id == rule.id }
+        assertTrue(pausedRule.active)
+        assertTrue(pausedRule.paused)
+        val whilePaused = repo.allOccurrences().filter { it.ruleId == rule.id }
+        assertTrue(whilePaused.none { it.scheduledDate > "2026-09-30" })
+        assertTrue(whilePaused.any { it.scheduledDate == "2026-09-30" })
+
+        assertTrue(repo.setRulePaused(rule.id, false))
+        val resumedRule = repo.rules(includeArchived = true).single { it.id == rule.id }
+        assertFalse(resumedRule.paused)
+        val afterResume = repo.allOccurrences()
+            .filter { it.ruleId == rule.id && it.scheduledDate > "2026-09-30" }
+        assertTrue(afterResume.isNotEmpty())
+        assertFalse(repo.setRulePaused("missing", true))
+
+        // Archived rules cannot be paused; archive also clears the paused flag.
+        assertTrue(repo.setRulePaused(rule.id, true))
+        assertTrue(repo.archiveRule(rule.id))
+        assertFalse(repo.setRulePaused(rule.id, false))
+        assertFalse(repo.rules(includeArchived = true).single { it.id == rule.id }.paused)
+    }
+
+    @Test
+    fun resumingAfterDaysPausedDoesNotBackfillMissedDays() = runBlocking {
+        val rule = createDaily()
+        assertTrue(repo.setRulePaused(rule.id, true))
+        assertEquals(
+            "2026-09-30",
+            repo.rules(includeArchived = true).single { it.id == rule.id }.pausedFrom,
+        )
+
+        // Five days pass while paused; nothing should be generated for the gap.
+        now = Instant.parse("2026-10-05T12:00:00.000Z")
+        repo.day("2026-10-05")
+        val whilePaused = repo.allOccurrences().filter { it.ruleId == rule.id }
+        assertTrue(whilePaused.none { it.scheduledDate in "2026-10-01".."2026-10-05" })
+
+        assertTrue(repo.setRulePaused(rule.id, false))
+        val resumedRule = repo.rules(includeArchived = true).single { it.id == rule.id }
+        assertFalse(resumedRule.paused)
+        assertNull(resumedRule.pausedFrom)
+        val after = repo.allOccurrences().filter { it.ruleId == rule.id }
+        assertTrue(after.none { it.scheduledDate in "2026-10-01".."2026-10-04" })
+        assertTrue(after.any { it.scheduledDate == "2026-10-05" })
+        // The paused gap is stored as rule exceptions, not ledger failures.
+        assertTrue(
+            repo.exceptions()
+                .filter { it.ruleId == rule.id }
+                .map { it.date }
+                .containsAll(listOf("2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04")),
+        )
+    }
+
+    @Test
+    fun duplicateRuleStartsFreshHistoryToday() = runBlocking {
+        val rule = createDaily()
+        val originalCount = repo.allOccurrences().count { it.ruleId == rule.id }
+
+        val copy = repo.duplicateRule(rule.id)!!
+        assertNotEquals(rule.id, copy.id)
+        assertEquals("Copy of Workout", copy.title)
+        assertTrue(copy.active)
+        assertFalse(copy.paused)
+        assertEquals(rule.rrule, copy.rrule)
+        assertEquals(rule.dtstartDate, copy.dtstartDate)
+        assertEquals("2026-09-30", copy.createdDate)
+
+        val versions = repo.versions().filter { it.ruleId == copy.id }
+        assertEquals(1, versions.size)
+        assertEquals(1, versions.single().version)
+        assertEquals("2026-09-30", versions.single().effectiveFrom)
+
+        val copiedOccurrences = repo.allOccurrences().filter { it.ruleId == copy.id }
+        assertTrue(copiedOccurrences.isNotEmpty())
+        assertTrue(copiedOccurrences.all { it.scheduledDate >= "2026-09-30" })
+        assertTrue(copiedOccurrences.size < originalCount)
+        assertNull(repo.duplicateRule("missing"))
+    }
+
+    @Test
+    fun restoreRuleReactivatesArchivedRuleWithoutBackfillingTheGap() = runBlocking {
+        val rule = createDaily()
+        assertTrue(repo.archiveRule(rule.id))
+        val archived = repo.rules(includeArchived = true).single { it.id == rule.id }
+        assertFalse(archived.active)
+
+        now = Instant.parse("2026-10-05T12:00:00.000Z")
+        repo.day("2026-10-05")
+        // Restoring on Oct 5 skips Oct 1-4 instead of recording four misses.
+        assertTrue(repo.restoreRule(rule.id))
+        val restored = repo.rules(includeArchived = true).single { it.id == rule.id }
+        assertTrue(restored.active)
+        assertFalse(restored.paused)
+        val after = repo.allOccurrences().filter { it.ruleId == rule.id }
+        assertTrue(after.any { it.scheduledDate == "2026-10-05" })
+        assertTrue(after.none { it.scheduledDate in "2026-10-01".."2026-10-04" })
+        assertFalse(repo.restoreRule(rule.id))
+        assertFalse(repo.restoreRule("missing"))
     }
 
     // ---- reports -------------------------------------------------------------

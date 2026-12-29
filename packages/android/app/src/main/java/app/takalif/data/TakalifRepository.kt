@@ -24,6 +24,7 @@ import app.takalif.core.SkipPeriod
 import app.takalif.core.Timezones
 import app.takalif.core.buildBackup
 import app.takalif.core.buildReport
+import app.takalif.core.expandRRule
 import app.takalif.core.generatePlan
 import app.takalif.core.safeWindowDays
 import app.takalif.core.validateRRule
@@ -491,6 +492,8 @@ class TakalifRepository(
                     trackStreak = input.trackStreak,
                     category = category,
                     active = true,
+                    paused = false,
+                    pausedFrom = null,
                     createdAt = ts,
                     updatedAt = ts,
                 ),
@@ -643,6 +646,165 @@ class TakalifRepository(
         invalidateMaterialized()
         materialize()
         return true
+    }
+
+    /**
+     * Pause stops future materialisation without archiving anything; resume
+     * lets the generator fill the window again. Future pending rows are
+     * withdrawn on pause, past and today's rows stay as they are. On resume the
+     * days spent paused are recorded as per-rule exceptions so the materialiser
+     * never backfills them as missed.
+     */
+    suspend fun setRulePaused(ruleId: String, paused: Boolean): Boolean {
+        val existing = ruleDao.byId(ruleId) ?: return false
+        if (!existing.active) return false
+        val today = safeToday(settings(), clock())
+        val ts = clock().toString()
+        val pausedFrom = if (paused) existing.pausedFrom ?: today else existing.pausedFrom
+        db.withTransaction {
+            if (!paused && existing.pausedFrom != null) {
+                val gapStart = Dates.addDays(existing.pausedFrom, 1)
+                val gapEnd = Dates.addDays(today, -1)
+                if (gapStart <= gapEnd) {
+                    insertGapExceptions(existing, gapStart, gapEnd)
+                }
+            }
+            ruleDao.setPaused(
+                existing.id,
+                paused,
+                if (paused) pausedFrom else null,
+                ts,
+            )
+            if (paused) occurrenceDao.deleteFuturePending(existing.id, today)
+        }
+        invalidateMaterialized()
+        materialize()
+        return true
+    }
+
+    /** Record the dates a rule would have expected in a pause/archive gap. */
+    private suspend fun insertGapExceptions(ruleEntity: RuleEntity, from: String, to: String) {
+        for (date in gapDates(ruleEntity, from, to)) {
+            exceptionDao.insertIgnore(
+                ExceptionEntity(
+                    id = idGenerator(),
+                    ruleId = ruleEntity.id,
+                    date = date,
+                ),
+            )
+        }
+    }
+
+    /** Dates the rule's version history expected inside a gap. */
+    private suspend fun gapDates(
+        ruleEntity: RuleEntity,
+        from: String,
+        to: String,
+    ): List<String> {
+        val versions = versionDao.all()
+            .filter { it.ruleId == ruleEntity.id }
+            .sortedBy { it.version }
+        if (versions.isEmpty()) return emptyList()
+        val out = sortedSetOf<String>()
+        for (index in versions.indices) {
+            val version = versions[index]
+            val next = versions.getOrNull(index + 1)
+            val lo = maxOf(from, version.effectiveFrom)
+            val hi = minOf(to, if (next != null) Dates.addDays(next.effectiveFrom, -1) else to)
+            if (lo > hi) continue
+            runCatching {
+                expandRRule(
+                    version.rrule,
+                    version.dtstartDate,
+                    lo,
+                    hi,
+                    CalendarKind.fromTag(ruleEntity.calendar) ?: CalendarKind.GREGORIAN,
+                )
+            }.getOrDefault(emptyList())
+                .filter { it >= ruleEntity.createdDate }
+                .forEach { out.add(it) }
+        }
+        return out.toList()
+    }
+
+    /**
+     * Bring an archived rule back as an active schedule without rewriting
+     * history. Like resuming a pause, the archived span is recorded as
+     * exceptions so it is not backfilled as missed.
+     */
+    suspend fun restoreRule(ruleId: String): Boolean {
+        val existing = ruleDao.byId(ruleId) ?: return false
+        if (existing.active) return false
+        val now = clock()
+        val settings = settings()
+        val today = safeToday(settings, now)
+        val archivedDate = runCatching {
+            safeToday(settings, Instant.parse(existing.updatedAt))
+        }.getOrNull()
+        val ts = now.toString()
+        val changed = db.withTransaction {
+            if (archivedDate != null) {
+                val gapStart = Dates.addDays(archivedDate, 1)
+                val gapEnd = Dates.addDays(today, -1)
+                if (gapStart <= gapEnd) {
+                    insertGapExceptions(existing, gapStart, gapEnd)
+                }
+            }
+            ruleDao.restore(existing.id, ts)
+        }
+        if (changed == 0) return false
+        invalidateMaterialized()
+        materialize()
+        return true
+    }
+
+    /**
+     * Duplicate a rule's definition as a fresh schedule starting today: new id,
+     * new version 1, no copied ledger history. The first occurrence is
+     * materialised immediately within the current window.
+     */
+    suspend fun duplicateRule(ruleId: String): Rule? {
+        val current = ruleDao.byId(ruleId)?.toDomain() ?: return null
+        val today = safeToday(settings(), clock())
+        val id = idGenerator()
+        val ts = clock().toString()
+        val title = "Copy of ${current.title}".take(MAX_TEXT)
+        db.withTransaction {
+            ruleDao.insert(
+                RuleEntity(
+                    id = id,
+                    title = title,
+                    description = current.description,
+                    rrule = current.rrule,
+                    dtstartDate = current.dtstartDate,
+                    dueTime = current.dueTime,
+                    calendar = current.calendar.tag,
+                    reminderTime = current.reminderTime,
+                    createdDate = today,
+                    trackStreak = current.trackStreak,
+                    category = current.category,
+                    active = true,
+                    paused = false,
+                    pausedFrom = null,
+                    createdAt = ts,
+                    updatedAt = ts,
+                ),
+            )
+            versionDao.insert(
+                RuleVersionEntity(
+                    id = idGenerator(),
+                    ruleId = id,
+                    version = 1,
+                    rrule = current.rrule,
+                    dtstartDate = current.dtstartDate,
+                    effectiveFrom = today,
+                    createdAt = ts,
+                ),
+            )
+        }
+        invalidateMaterialized()
+        materialize()
+        return ruleDao.byId(id)?.toDomain()
     }
 
     // ---------------------------------------------------------------------
@@ -900,6 +1062,8 @@ private fun RuleEntity.toDomain(): Rule = Rule(
     trackStreak = trackStreak,
     category = category,
     active = active,
+    paused = paused,
+    pausedFrom = pausedFrom,
     createdAt = createdAt,
     updatedAt = updatedAt,
 )
@@ -917,6 +1081,8 @@ private fun Rule.toEntity(): RuleEntity = RuleEntity(
     trackStreak = trackStreak,
     category = category,
     active = active,
+    paused = paused,
+    pausedFrom = pausedFrom,
     createdAt = createdAt,
     updatedAt = updatedAt,
 )

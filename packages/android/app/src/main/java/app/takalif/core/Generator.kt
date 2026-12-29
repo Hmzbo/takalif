@@ -146,7 +146,7 @@ fun generatePlan(input: GeneratorInput): GeneratorPlan {
     val exdates = extractExDates(input.rules)
 
     for (rule in input.rules) {
-        if (!rule.active) continue
+        if (!rule.active || rule.paused) continue
         val versions = (versionsByRule[rule.id] ?: emptyList()).sortedWith(::compareVersions)
         if (versions.isEmpty()) continue
 

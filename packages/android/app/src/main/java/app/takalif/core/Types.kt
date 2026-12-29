@@ -62,6 +62,10 @@ data class Rule(
     val active: Boolean = true,
     val createdAt: String,
     val updatedAt: String,
+    /** Paused rules stop generating until resumed, without archiving history. */
+    val paused: Boolean = false,
+    /** Local civil date the current pause began; null when running. */
+    val pausedFrom: LocalDate? = null,
 )
 
 /**

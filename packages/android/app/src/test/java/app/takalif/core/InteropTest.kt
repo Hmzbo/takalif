@@ -106,6 +106,12 @@ class InteropTest {
     }
 
     @Test
+    fun roundTripsPausedRules() {
+        val doc = backup.copy(rules = listOf(rule.copy(paused = true, pausedFrom = "2026-09-30")))
+        assertEquals(doc, reparse(doc))
+    }
+
+    @Test
     fun roundTripsNullableFieldsAndExceptionsWithoutIds() {
         val doc = backup.copy(
             rules = listOf(rule.copy(description = null, dueTime = "18:00", category = "health")),
@@ -296,6 +302,9 @@ class InteropTest {
         val ics = rulesToVCalendar(listOf(archived))
         assertTrue(ics.contains("SUMMARY:Rent\\; paid\\, done"))
         assertTrue(ics.contains("STATUS:CANCELLED"))
+
+        val paused = rule.copy(id = "r3", title = "Paused", paused = true)
+        assertTrue(rulesToVCalendar(listOf(paused)).contains("STATUS:CANCELLED"))
     }
 
     @Test

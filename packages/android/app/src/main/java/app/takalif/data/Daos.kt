@@ -33,8 +33,14 @@ interface RuleDao {
     @Update
     suspend fun update(entity: RuleEntity)
 
-    @Query("UPDATE rules SET active = 0, updated_at = :ts WHERE id = :id")
+    @Query("UPDATE rules SET active = 0, paused = 0, paused_from = NULL, updated_at = :ts WHERE id = :id")
     suspend fun archive(id: String, ts: String)
+
+    @Query("UPDATE rules SET paused = :paused, paused_from = :pausedFrom, updated_at = :ts WHERE id = :id")
+    suspend fun setPaused(id: String, paused: Boolean, pausedFrom: String?, ts: String): Int
+
+    @Query("UPDATE rules SET active = 1, paused = 0, paused_from = NULL, updated_at = :ts WHERE id = :id")
+    suspend fun restore(id: String, ts: String): Int
 
     @Query("DELETE FROM rules")
     suspend fun deleteAll()
@@ -132,7 +138,7 @@ interface OccurrenceDao {
             "r.reminder_time AS reminder_time " +
             "FROM occurrences o JOIN rules r ON r.id = o.rule_id " +
             "WHERE o.scheduled_date = :today AND o.status = 'pending' " +
-            "AND o.reminded_at IS NULL AND r.active = 1 AND r.reminder_time IS NOT NULL",
+            "AND o.reminded_at IS NULL AND r.active = 1 AND r.paused = 0 AND r.reminder_time IS NOT NULL",
     )
     suspend fun dueReminderCandidates(today: String): List<DueReminderRow>
 
@@ -174,6 +180,9 @@ interface ExceptionDao {
 
     @Insert
     suspend fun insert(entity: ExceptionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(entity: ExceptionEntity)
 
     @Query("DELETE FROM exceptions")
     suspend fun deleteAll()

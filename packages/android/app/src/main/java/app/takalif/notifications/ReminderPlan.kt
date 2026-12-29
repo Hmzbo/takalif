@@ -33,7 +33,7 @@ fun planReminders(
     for (occ in occurrences) {
         if (occ.status != OccurrenceStatus.PENDING) continue
         val rule = rules[occ.ruleId] ?: continue
-        if (!rule.active) continue
+        if (!rule.active || rule.paused) continue
         val reminderTime = rule.reminderTime?.trim()?.takeIf { it.isNotEmpty() } ?: continue
         val triggerAt = runCatching {
             Timezones.zonedTimeToUtc(occ.scheduledDate, reminderTime, settings.timezone)
