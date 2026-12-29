@@ -135,7 +135,9 @@ cd packages/android
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. CI
 runs `./gradlew test assembleDebug assembleRelease --no-daemon`, uploads the
 debug APK, and gates every pull request. Compose UI tests live under
-`app/src/testDebug/`.
+`app/src/testDebug/`. Robolectric's SDK runtime jar is provisioned through a
+Gradle configuration and copied into `app/build/robolectric-deps`, so unit tests
+run offline without fetching Maven artifacts at test time.
 
 ## Releasing
 
