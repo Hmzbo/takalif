@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.room.Room
@@ -70,7 +71,7 @@ class TakalifAppTest {
             }
         }
         waitForText("New task")
-        composeRule.onNodeWithText("New task").performClick()
+        composeRule.onNodeWithText("New task").performScrollTo().performClick()
 
         waitForText("Create task")
         // Full-screen form hides the bottom navigation (no bounce through Tasks).
@@ -100,5 +101,19 @@ class TakalifAppTest {
 
         composeRule.onNodeWithTag("nav-today").performClick()
         waitForTabSelected(Tab.TODAY)
+    }
+
+    @Test
+    fun templateChipOpensTheTaskFormPrefilled() {
+        val viewModel = TakalifViewModel(newRepo())
+        composeRule.setContent {
+            TakalifTheme(dynamicColor = false) {
+                TakalifApp(viewModel = viewModel, deviceTimeZone = "UTC")
+            }
+        }
+        waitForText("Workout · Mon, Wed, Fri")
+        composeRule.onNodeWithText("Workout · Mon, Wed, Fri").performScrollTo().performClick()
+        waitForText("Create task")
+        composeRule.onNodeWithText("Weekly").performScrollTo().assertIsSelected()
     }
 }

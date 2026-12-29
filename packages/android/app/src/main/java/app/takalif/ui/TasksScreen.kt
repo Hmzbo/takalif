@@ -290,29 +290,31 @@ internal fun TaskFormScreen(
     defaultCalendar: CalendarKind,
     onSaved: () -> Unit,
     onCancel: () -> Unit,
+    template: QuickTaskTemplate? = null,
 ) {
     val initialToday = today.ifEmpty { java.time.LocalDate.now().toString() }
-    var title by rememberSaveable(rule?.id) { mutableStateOf(rule?.title ?: "") }
-    var description by rememberSaveable(rule?.id) { mutableStateOf(rule?.description ?: "") }
-    var calendar by rememberSaveable(rule?.id) {
+    val formKey = rule?.id ?: template?.id ?: "new"
+    var title by rememberSaveable(formKey) { mutableStateOf(rule?.title ?: template?.title ?: "") }
+    var description by rememberSaveable(formKey) { mutableStateOf(rule?.description ?: "") }
+    var calendar by rememberSaveable(formKey) {
         mutableStateOf(rule?.calendar ?: defaultCalendar)
     }
-    var dtstartDate by rememberSaveable(rule?.id) { mutableStateOf(rule?.dtstartDate ?: initialToday) }
-    var dueTime by rememberSaveable(rule?.id) { mutableStateOf(rule?.dueTime ?: "") }
-    var reminderTime by rememberSaveable(rule?.id) { mutableStateOf(rule?.reminderTime ?: "") }
-    var category by rememberSaveable(rule?.id) { mutableStateOf(rule?.category ?: "") }
-    var trackStreak by rememberSaveable(rule?.id) { mutableStateOf(rule?.trackStreak ?: false) }
-    var effectiveFrom by rememberSaveable(rule?.id) { mutableStateOf(initialToday) }
+    var dtstartDate by rememberSaveable(formKey) { mutableStateOf(rule?.dtstartDate ?: initialToday) }
+    var dueTime by rememberSaveable(formKey) { mutableStateOf(rule?.dueTime ?: "") }
+    var reminderTime by rememberSaveable(formKey) { mutableStateOf(rule?.reminderTime ?: "") }
+    var category by rememberSaveable(formKey) { mutableStateOf(rule?.category ?: "") }
+    var trackStreak by rememberSaveable(formKey) { mutableStateOf(rule?.trackStreak ?: false) }
+    var effectiveFrom by rememberSaveable(formKey) { mutableStateOf(initialToday) }
 
-    val initialSpec = remember(rule?.id) {
-        if (rule == null) {
-            ScheduleSpec(kind = PresetKind.DAILY)
-        } else {
-            parseScheduleSpec(rule.rrule)
+    val initialSpec = remember(formKey) {
+        when {
+            rule != null -> parseScheduleSpec(rule.rrule)
                 ?: ScheduleSpec(kind = PresetKind.CUSTOM, custom = rule.rrule)
+            template != null -> template.spec
+            else -> ScheduleSpec(kind = PresetKind.DAILY)
         }
     }
-    var spec by rememberSaveable(rule?.id, stateSaver = ScheduleSpecSaver) {
+    var spec by rememberSaveable(formKey, stateSaver = ScheduleSpecSaver) {
         mutableStateOf(initialSpec)
     }
     val scheduleProblem = scheduleIssue(spec)

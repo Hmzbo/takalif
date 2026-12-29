@@ -92,9 +92,15 @@ Today · Friday 2 October 2026
 ```
 
 Completed items are visible in place rather than hidden, so the day reads as a
-record rather than a queue that empties. **New task** opens the task form
-directly in one tap, and the five top-level pages can be navigated by swiping
-horizontally as well as with the bottom bar.
+record rather than a queue that empties. The day opens with a hero date and a
+seven-day strip; the big check is the one-tap primary action (confirm haptic,
+spring stamp, snackbar **Undo**), while Missed and Skipped live as secondary
+actions. Once a day closes, its rows are locked and excusing a missed day is
+the only change. First-run empty states offer quick-start templates, and long
+absences surface a recovery sheet rather than a wall of failures. **New task**
+opens the task form directly in one tap (also via the Today FAB), and the five
+top-level pages can be navigated by swiping horizontally as well as with the
+bottom bar.
 
 Status is a chip row per item — Done, Missed, Skipped — so a mis-tap is one
 tap away while the day is still open. After the day closes the row locks,
