@@ -48,17 +48,10 @@ class TakalifAppTest {
         return TakalifRepository(room, clock = { Instant.parse("2026-09-30T12:00:00.000Z") })
     }
 
-    private fun waitForText(text: String) {
-        composeRule.waitUntil(5_000) {
-            // Pump the main looper so Room continuations posted from its query
-            // executor can run while we poll under Robolectric.
-            composeRule.waitForIdle()
-            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
+    private fun waitForText(text: String) = composeRule.waitForText(text)
 
     private fun waitForTabSelected(tab: Tab) {
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntilPumping("tab ${tab.name}") {
             runCatching {
                 composeRule.onNodeWithTag("nav-${tab.name.lowercase()}").assertIsSelected()
             }.isSuccess
@@ -81,7 +74,7 @@ class TakalifAppTest {
         assertTrue(composeRule.onAllNodesWithText("Stats").fetchSemanticsNodes().isEmpty())
 
         composeRule.onNodeWithContentDescription("Back").performClick()
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntilPumping("Today after closing the form") {
             composeRule.onAllNodesWithText("Stats").fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithText("New task").fetchSemanticsNodes().isNotEmpty()
         }
@@ -97,7 +90,6 @@ class TakalifAppTest {
             }
         }
         waitForTabSelected(Tab.TODAY)
-        composeRule.waitForIdle()
         waitForText("New task")
 
         composeRule.onRoot().performTouchInput { swipeLeft() }

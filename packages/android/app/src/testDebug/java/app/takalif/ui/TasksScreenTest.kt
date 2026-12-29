@@ -56,11 +56,9 @@ class TasksScreenTest {
         return TakalifRepository(room, clock = { Instant.parse("2026-09-30T12:00:00.000Z") })
     }
 
-    private fun waitForText(text: String) {
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
+
+
+    private fun waitForText(text: String) = composeRule.waitForText(text)
 
     @Test
     fun builderShowsWeeklyAndMonthlySchedulesInPlainLanguage() {

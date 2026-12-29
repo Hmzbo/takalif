@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -44,11 +43,7 @@ class SettingsScreenTest {
         return TakalifRepository(room, clock = { Instant.parse("2026-09-30T12:00:00.000Z") })
     }
 
-    private fun waitForText(text: String) {
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
+    private fun waitForText(text: String) = composeRule.waitForText(text)
 
     @Test
     fun showsReminderAndBackupSections() {
@@ -63,9 +58,7 @@ class SettingsScreenTest {
 
         scrollable.performScrollToNode(hasText("Send test"))
         composeRule.onNodeWithText("Send test").performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Allow notifications first.").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("Allow notifications first.")
         composeRule.onNodeWithText("Allow notifications first.").assertExists()
 
         scrollable.performScrollToNode(hasText("Backup & export"))
