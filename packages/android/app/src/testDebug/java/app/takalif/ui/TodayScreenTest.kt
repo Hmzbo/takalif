@@ -1,6 +1,7 @@
 package app.takalif.ui
 
 import android.content.Context
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -12,6 +13,7 @@ import app.takalif.core.OccurrenceStatus
 import app.takalif.data.CreateRuleInput
 import app.takalif.data.TakalifDatabase
 import app.takalif.data.TakalifRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -27,11 +29,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Compose UI test for Today: the core loop — see the day's task, tap a status
  * chip, and the repository records it.
  */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TodayScreenTest {
 
-    private val composeRule = createComposeRule()
+    private val composeRule = createComposeRule(Dispatchers.Main)
 
     private var db: TakalifDatabase? = null
 

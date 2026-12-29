@@ -3,6 +3,7 @@ package app.takalif.ui
 import android.content.Context
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,6 +22,7 @@ import app.takalif.data.TakalifRepository
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,11 +38,12 @@ import org.robolectric.annotation.Config
  * monthly anchors and ends in plain language, previews next dates, and shows a
  * ledger-change preview before applying an edit.
  */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TasksScreenTest {
 
-    private val composeRule = createComposeRule()
+    private val composeRule = createComposeRule(Dispatchers.Main)
 
     private var db: TakalifDatabase? = null
 
@@ -174,7 +177,7 @@ class TasksScreenTest {
         // pointer input does not route to; invoke the semantics click directly.
         composeRule.onNodeWithText("Keep editing")
             .performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntilPumping("preview sheet dismissal") {
             composeRule.onAllNodesWithText("Schedule change preview").fetchSemanticsNodes().isEmpty()
         }
         assertFalse(saved.get())
@@ -183,7 +186,7 @@ class TasksScreenTest {
         waitForText("Schedule change preview")
         composeRule.onNodeWithText("Apply change")
             .performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitUntil(5_000) { saved.get() }
+        composeRule.waitUntilPumping("save completion") { saved.get() }
         composeRule.waitForIdle()
 
         val updated = runBlocking { repo.rules(includeArchived = true).single { it.id == rule.id } }
@@ -250,7 +253,7 @@ class TasksScreenTest {
         composeRule.onNodeWithContentDescription("More actions for Workout").performClick()
         composeRule.onNodeWithText("Pause").performClick()
         waitForText("Paused · not generating")
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntilPumping("pause persisted") {
             runCatching {
                 runBlocking {
                     repo.rules(includeArchived = true).single { it.title == "Workout" }.paused
@@ -260,7 +263,7 @@ class TasksScreenTest {
 
         composeRule.onNodeWithContentDescription("More actions for Workout").performClick()
         composeRule.onNodeWithText("Resume").performClick()
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntilPumping("resume persisted") {
             runCatching {
                 runBlocking {
                     !repo.rules(includeArchived = true).single { it.title == "Workout" }.paused

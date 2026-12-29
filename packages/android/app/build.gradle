@@ -89,15 +89,22 @@ ksp {
 // jar through Gradle (cached and retried) and point Robolectric at the local
 // copy in offline mode instead.
 configurations {
-    robolectricSdk {
+    // Separate configurations: Gradle treats two versions of the same module
+    // in one configuration as a conflict and would only keep one jar.
+    robolectricSdk34 {
+        canBeConsumed = false
+        canBeResolved = true
+    }
+    robolectricSdk35 {
         canBeConsumed = false
         canBeResolved = true
     }
 }
 
 def robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
-tasks.register("copyRobolectricDeps", Copy) {
-    from configurations.robolectricSdk
+tasks.register("copyRobolectricDeps", Sync) {
+    from configurations.robolectricSdk34
+    from configurations.robolectricSdk35
     into robolectricDepsDir
 }
 tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
@@ -133,8 +140,8 @@ dependencies {
     testImplementation "org.robolectric:robolectric:4.14.1"
     // Runtime jars Robolectric loads for @Config(sdk = [34]) and package
     // loading; copied into build/robolectric-deps for offline test runs.
-    robolectricSdk "org.robolectric:android-all-instrumented:14-robolectric-10818077-i7"
-    robolectricSdk "org.robolectric:android-all-instrumented:15-robolectric-12650502-i7"
+    robolectricSdk34 "org.robolectric:android-all-instrumented:14-robolectric-10818077-i7"
+    robolectricSdk35 "org.robolectric:android-all-instrumented:15-robolectric-12650502-i7"
     testImplementation "com.google.truth:truth:1.4.4"
     testImplementation "androidx.test:core:1.6.1"
     testImplementation platform("androidx.compose:compose-bom:2024.10.01")

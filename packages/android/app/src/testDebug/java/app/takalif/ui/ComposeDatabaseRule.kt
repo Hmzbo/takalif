@@ -1,11 +1,13 @@
 package app.takalif.ui
 
+import android.os.Looper
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.room.RoomDatabase
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
+import org.robolectric.Shadows.shadowOf
 
 /**
  * Closes the test database after the wrapped Compose rule has disposed the
@@ -44,12 +46,16 @@ internal fun ComposeTestRule.waitUntilPumping(
 ) {
     val deadline = System.currentTimeMillis() + timeoutMillis
     while (true) {
-        runCatching { waitForIdle() }
+        // Yield to Room's query executor, then drain the Robolectric main
+        // looper and advance Compose frames without waitForIdle(): the loading
+        // spinner is an infinite animation, so idling would stall behind it.
+        Thread.sleep(15)
+        runCatching { shadowOf(Looper.getMainLooper()).idle() }
+        runCatching { mainClock.advanceTimeByFrame() }
         if (runCatching(condition).getOrDefault(false)) return
         if (System.currentTimeMillis() >= deadline) {
             throw AssertionError("Timed out after ${timeoutMillis}ms waiting for $description")
         }
-        Thread.sleep(20)
     }
 }
 

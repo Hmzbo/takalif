@@ -1,6 +1,7 @@
 package app.takalif.ui
 
 import android.content.Context
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -16,6 +17,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.takalif.data.TakalifDatabase
 import app.takalif.data.TakalifRepository
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -28,11 +30,12 @@ import java.time.Instant
  * App-shell tests: Today's New task button opens the form directly in one tap,
  * and swiping the pager keeps the bottom navigation in sync.
  */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TakalifAppTest {
 
-    private val composeRule = createComposeRule()
+    private val composeRule = createComposeRule(Dispatchers.Main)
 
     private var db: TakalifDatabase? = null
 

@@ -1,6 +1,7 @@
 package app.takalif.ui
 
 import android.content.Context
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -11,6 +12,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.takalif.data.TakalifDatabase
 import app.takalif.data.TakalifRepository
+import kotlinx.coroutines.Dispatchers
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,11 +25,12 @@ import java.time.Instant
  * render, and Send test explains that notifications must be allowed first
  * when the permission is missing (the Robolectric default).
  */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SettingsScreenTest {
 
-    private val composeRule = createComposeRule()
+    private val composeRule = createComposeRule(Dispatchers.Main)
 
     private var db: TakalifDatabase? = null
 
