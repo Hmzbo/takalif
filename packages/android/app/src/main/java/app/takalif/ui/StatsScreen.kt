@@ -81,11 +81,7 @@ fun StatsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            "Adherence",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-        )
+        ScreenHeader(title = "Adherence")
 
         FlowRow(
             modifier = Modifier.fillMaxWidth(),

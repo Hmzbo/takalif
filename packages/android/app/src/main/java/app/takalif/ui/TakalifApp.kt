@@ -2,6 +2,9 @@ package app.takalif.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -16,13 +19,14 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,7 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.takalif.core.CalendarKind
 import app.takalif.core.Rule
@@ -53,9 +59,11 @@ enum class Tab(val label: String, val icon: ImageVector) {
 }
 
 /**
- * The whole app: five swipeable pages over the on-device repository, with the
- * bottom bar always available as the explicit control. A task form opens as a
- * full-screen overlay directly from Today or Tasks.
+ * The whole app: five swipeable pages over the on-device repository, wrapped
+ * in an adaptive Material navigation suite (bottom bar on phones, rail on
+ * wide screens). At >=840dp Stats becomes a list-detail layout instead of a
+ * full-screen detail overlay. A task form opens as a full-screen overlay
+ * directly from Today or Tasks.
  */
 @Composable
 fun TakalifApp(
@@ -63,6 +71,8 @@ fun TakalifApp(
     deviceTimeZone: String = ZoneId.systemDefault().id,
     initialDate: String? = null,
     onDateConsumed: () -> Unit = {},
+    dynamicColor: Boolean = false,
+    onDynamicColorChange: (Boolean) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current.applicationContext
@@ -82,6 +92,7 @@ fun TakalifApp(
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { Tab.entries.size })
     val snackbarHostState = remember { SnackbarHostState() }
+    val view = LocalView.current
     var todayDate by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Full-screen task form destination (New, template or Edit), shared by Today and Tasks.
@@ -147,6 +158,15 @@ fun TakalifApp(
         }
     }
 
+    // Subtle tick when a tab change settles.
+    var lastHapticPage by remember { mutableStateOf(pagerState.currentPage) }
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage != lastHapticPage) {
+            lastHapticPage = pagerState.currentPage
+            view.performTickHaptic()
+        }
+    }
+
     // System back from a secondary page returns to Today before leaving.
     BackHandler(
         enabled = !formOpen && detailRuleId == null && pagerState.currentPage != Tab.TODAY.ordinal,
@@ -157,138 +177,175 @@ fun TakalifApp(
     val onMutated: () -> Unit = { viewModel.onMutated() }
     val revision = state.revision
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        floatingActionButton = {
-            if (!formOpen && detailRuleId == null && pagerState.currentPage == Tab.TODAY.ordinal) {
-                FloatingActionButton(onClick = openNewTask) {
-                    Icon(Icons.Default.Add, contentDescription = "New task")
-                }
-            }
-        },
-        bottomBar = {
-            if (!formOpen && detailRuleId == null) {
-                NavigationBar {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val expanded = maxWidth >= 840.dp
+        val layoutType = when {
+            maxWidth >= 840.dp -> NavigationSuiteType.WideNavigationRailExpanded
+            maxWidth >= 600.dp -> NavigationSuiteType.WideNavigationRailCollapsed
+            else -> NavigationSuiteType.ShortNavigationBarCompact
+        }
+        val showNavigation = !formOpen && !(detailRuleId != null && !expanded)
+        val navigationType = if (showNavigation) layoutType else NavigationSuiteType.None
+
+        NavigationSuiteScaffold(
+            navigationSuiteType = navigationType,
+            navigationItems = {
+                if (showNavigation) {
                     Tab.entries.forEachIndexed { index, item ->
-                        NavigationBarItem(
-                            modifier = Modifier.testTag("nav-${item.name.lowercase()}"),
+                        NavigationSuiteItem(
                             selected = pagerState.currentPage == index,
                             onClick = {
+                                if (index != Tab.STATS.ordinal) detailRuleId = null
                                 if (pagerState.currentPage != index) {
                                     scope.launch { pagerState.animateScrollToPage(index) }
                                 }
                             },
                             icon = { Icon(item.icon, contentDescription = null) },
                             label = { Text(item.label) },
+                            navigationSuiteType = navigationType,
+                            modifier = Modifier.testTag("nav-${item.name.lowercase()}"),
                         )
                     }
                 }
-            }
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            HorizontalPager(
-                state = pagerState,
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Scaffold(
                 modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = !formOpen,
-                beyondViewportPageCount = 1,
-            ) { page ->
-                when (Tab.entries[page]) {
-                    Tab.TODAY -> TodayScreen(
-                        repo = viewModel.repo,
-                        refreshToken = revision,
-                        date = todayDate,
-                        onDateChange = { todayDate = it },
-                        onMutated = onMutated,
-                        onNewTask = openNewTask,
-                        onCreateFromTemplate = openTemplateTask,
-                        snackbarHostState = snackbarHostState,
-                    )
-                    Tab.CALENDAR -> CalendarScreen(
-                        repo = viewModel.repo,
-                        refreshToken = revision,
-                        onSelectDate = { date ->
-                            todayDate = date
-                            scope.launch { pagerState.animateScrollToPage(Tab.TODAY.ordinal) }
-                        },
-                    )
-                    Tab.TASKS -> TasksScreen(
-                        repo = viewModel.repo,
-                        refreshToken = revision,
-                        onMutated = onMutated,
-                        onNewTask = openNewTask,
-                        onEditRule = openEditTask,
-                    )
-                    Tab.STATS -> StatsScreen(
-                        repo = viewModel.repo,
-                        refreshToken = revision,
-                        onOpenRule = { detailRuleId = it },
-                    )
-                    Tab.SETTINGS -> SettingsScreen(
-                        repo = viewModel.repo,
-                        refreshToken = revision,
-                        onMutated = onMutated,
-                        initialSettings = state.settings,
-                        initialSkipPeriods = state.skipPeriods,
-                        onLeave = {
-                            scope.launch { pagerState.animateScrollToPage(Tab.TODAY.ordinal) }
-                        },
-                    )
-                }
-            }
-
-            if (formOpen) {
-                // Covers the pager and blocks touches/drags from reaching the
-                // page underneath while the focused task form is open.
-                Surface(Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        awaitPointerEvent()
-                                    }
-                                }
-                            },
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                floatingActionButton = {
+                    if (
+                        !formOpen &&
+                        detailRuleId == null &&
+                        pagerState.currentPage == Tab.TODAY.ordinal
                     ) {
-                        TaskFormScreen(
-                            repo = viewModel.repo,
-                            rule = editingRule,
-                            today = state.today.orEmpty(),
-                            defaultCalendar = state.settings?.defaultCalendar ?: CalendarKind.GREGORIAN,
-                            template = formTemplate,
-                            onSaved = {
-                                closeForm()
-                                viewModel.onMutated()
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("Task saved.")
-                                }
-                            },
-                            onCancel = closeForm,
-                        )
+                        FloatingActionButton(onClick = openNewTask) {
+                            Icon(Icons.Default.Add, contentDescription = "New task")
+                        }
                     }
-                }
-            } else if (detailRuleId != null) {
-                Surface(Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        awaitPointerEvent()
-                                    }
+                },
+            ) { padding ->
+                Box(Modifier.fillMaxSize().padding(padding)) {
+                    Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier.fillMaxSize(),
+                                userScrollEnabled = !formOpen && detailRuleId == null,
+                                beyondViewportPageCount = 1,
+                            ) { page ->
+                                when (Tab.entries[page]) {
+                                    Tab.TODAY -> TodayScreen(
+                                        repo = viewModel.repo,
+                                        refreshToken = revision,
+                                        date = todayDate,
+                                        onDateChange = { todayDate = it },
+                                        onMutated = onMutated,
+                                        onNewTask = openNewTask,
+                                        onCreateFromTemplate = openTemplateTask,
+                                        snackbarHostState = snackbarHostState,
+                                    )
+                                    Tab.CALENDAR -> CalendarScreen(
+                                        repo = viewModel.repo,
+                                        refreshToken = revision,
+                                        onSelectDate = { date ->
+                                            todayDate = date
+                                            scope.launch { pagerState.animateScrollToPage(Tab.TODAY.ordinal) }
+                                        },
+                                    )
+                                    Tab.TASKS -> TasksScreen(
+                                        repo = viewModel.repo,
+                                        refreshToken = revision,
+                                        onMutated = onMutated,
+                                        onNewTask = openNewTask,
+                                        onEditRule = openEditTask,
+                                    )
+                                    Tab.STATS -> StatsScreen(
+                                        repo = viewModel.repo,
+                                        refreshToken = revision,
+                                        onOpenRule = { detailRuleId = it },
+                                    )
+                                    Tab.SETTINGS -> SettingsScreen(
+                                        repo = viewModel.repo,
+                                        refreshToken = revision,
+                                        onMutated = onMutated,
+                                        initialSettings = state.settings,
+                                        initialSkipPeriods = state.skipPeriods,
+                                        onLeave = {
+                                            scope.launch { pagerState.animateScrollToPage(Tab.TODAY.ordinal) }
+                                        },
+                                        dynamicColor = dynamicColor,
+                                        onDynamicColorChange = onDynamicColorChange,
+                                    )
                                 }
-                            },
-                    ) {
-                        RuleDetailScreen(
-                            repo = viewModel.repo,
-                            ruleId = detailRuleId!!,
-                            refreshToken = revision,
-                            onBack = { detailRuleId = null },
-                        )
+                            }
+                        }
+                        if (expanded && detailRuleId != null) {
+                            Surface(Modifier.weight(1.15f).fillMaxHeight()) {
+                                RuleDetailScreen(
+                                    repo = viewModel.repo,
+                                    ruleId = detailRuleId!!,
+                                    refreshToken = revision,
+                                    onBack = { detailRuleId = null },
+                                    showBackButton = false,
+                                )
+                            }
+                        }
+                    }
+
+                    if (formOpen) {
+                        // Covers the pager and blocks touches/drags from reaching the
+                        // page underneath while the focused task form is open.
+                        Surface(Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                awaitPointerEvent()
+                                            }
+                                        }
+                                    },
+                            ) {
+                                TaskFormScreen(
+                                    repo = viewModel.repo,
+                                    rule = editingRule,
+                                    today = state.today.orEmpty(),
+                                    defaultCalendar = state.settings?.defaultCalendar ?: CalendarKind.GREGORIAN,
+                                    template = formTemplate,
+                                    onSaved = {
+                                        closeForm()
+                                        viewModel.onMutated()
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Task saved.")
+                                        }
+                                    },
+                                    onCancel = closeForm,
+                                )
+                            }
+                        }
+                    } else if (!expanded && detailRuleId != null) {
+                        Surface(Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                awaitPointerEvent()
+                                            }
+                                        }
+                                    },
+                            ) {
+                                RuleDetailScreen(
+                                    repo = viewModel.repo,
+                                    ruleId = detailRuleId!!,
+                                    refreshToken = revision,
+                                    onBack = { detailRuleId = null },
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -130,25 +130,17 @@ fun TasksScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Recurring tasks",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    "Repeating commitments. Time away lives under Settings, never as a task.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Button(onClick = onNewTask) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(Modifier.width(4.dp))
-                Text("New task")
-            }
-        }
+        ScreenHeader(
+            title = "Recurring tasks",
+            subtitle = "Repeating commitments. Time away lives under Settings, never as a task.",
+            actions = {
+                Button(onClick = onNewTask) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("New task")
+                }
+            },
+        )
 
         message?.let { text ->
             Card(

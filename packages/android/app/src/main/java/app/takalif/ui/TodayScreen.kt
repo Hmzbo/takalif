@@ -1,8 +1,6 @@
 package app.takalif.ui
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -685,10 +683,7 @@ private fun CompletionButton(
 ) {
     val scale by animateFloatAsState(
         targetValue = if (checked) 1f else 0.92f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
+        animationSpec = TakalifMotion.ExpressiveSpring,
         label = "completionScale",
     )
     val background = if (checked) {

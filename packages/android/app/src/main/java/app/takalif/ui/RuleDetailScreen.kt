@@ -68,6 +68,7 @@ fun RuleDetailScreen(
     ruleId: String,
     refreshToken: Int,
     onBack: () -> Unit,
+    showBackButton: Boolean = true,
 ) {
     var today by remember { mutableStateOf<String?>(null) }
     var range by rememberSaveable { mutableStateOf(StatsRange.MONTH) }
@@ -99,8 +100,10 @@ fun RuleDetailScreen(
         item(key = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    if (showBackButton) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
                     }
                     Column(Modifier.weight(1f)) {
                         Text(

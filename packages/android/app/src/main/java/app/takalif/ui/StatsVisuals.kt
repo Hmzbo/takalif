@@ -1,5 +1,6 @@
 package app.takalif.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +52,11 @@ fun AdherenceRing(
 ) {
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val progressColor = MaterialTheme.colorScheme.primary
+    val sweep by animateFloatAsState(
+        targetValue = (adherence ?: 0.0).coerceIn(0.0, 1.0).toFloat(),
+        animationSpec = TakalifMotion.ExpressiveSpring,
+        label = "adherence-ring",
+    )
     val description = if (adherence == null) {
         "Adherence: no elapsed occurrences"
     } else {
@@ -74,11 +81,11 @@ fun AdherenceRing(
                 size = arcSize,
                 style = Stroke(width = strokePx, cap = StrokeCap.Round),
             )
-            if (adherence != null && adherence > 0.0) {
+            if (adherence != null && sweep > 0f) {
                 drawArc(
                     color = progressColor,
                     startAngle = -90f,
-                    sweepAngle = (360.0 * adherence.coerceIn(0.0, 1.0)).toFloat(),
+                    sweepAngle = 360f * sweep,
                     useCenter = false,
                     topLeft = Offset(inset, inset),
                     size = arcSize,
