@@ -1,6 +1,7 @@
 package app.takalif.ui
 
 import android.content.Context
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -16,6 +17,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.takalif.data.TakalifDatabase
 import app.takalif.data.TakalifRepository
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -28,11 +30,12 @@ import java.time.Instant
  * App-shell tests: Today's New task button opens the form directly in one tap,
  * and swiping the pager keeps the bottom navigation in sync.
  */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TakalifAppTest {
 
-    private val composeRule = createComposeRule()
+    private val composeRule = createComposeRule(Dispatchers.Main)
 
     private var db: TakalifDatabase? = null
 
@@ -48,17 +51,10 @@ class TakalifAppTest {
         return TakalifRepository(room, clock = { Instant.parse("2026-09-30T12:00:00.000Z") })
     }
 
-    private fun waitForText(text: String) {
-        composeRule.waitUntil(5_000) {
-            // Pump the main looper so Room continuations posted from its query
-            // executor can run while we poll under Robolectric.
-            composeRule.waitForIdle()
-            composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
+    private fun waitForText(text: String) = composeRule.waitForText(text)
 
     private fun waitForTabSelected(tab: Tab) {
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntilPumping("tab ${tab.name}") {
             runCatching {
                 composeRule.onNodeWithTag("nav-${tab.name.lowercase()}").assertIsSelected()
             }.isSuccess
@@ -81,7 +77,7 @@ class TakalifAppTest {
         assertTrue(composeRule.onAllNodesWithText("Stats").fetchSemanticsNodes().isEmpty())
 
         composeRule.onNodeWithContentDescription("Back").performClick()
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntilPumping("Today after closing the form") {
             composeRule.onAllNodesWithText("Stats").fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithText("New task").fetchSemanticsNodes().isNotEmpty()
         }
@@ -97,7 +93,6 @@ class TakalifAppTest {
             }
         }
         waitForTabSelected(Tab.TODAY)
-        composeRule.waitForIdle()
         waitForText("New task")
 
         composeRule.onRoot().performTouchInput { swipeLeft() }

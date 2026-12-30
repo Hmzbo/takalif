@@ -24,10 +24,10 @@ statistics over it.
 
 The app is a **single, native Android app** (Kotlin + Jetpack Compose, Room on
 device): fully offline, one writer, one SQLite file, no server, no accounts, no
-network permission. It is the whole product. See `docs/adr/0020-edge-only-android-app.md`.
+network permission. It is the whole product. See `docs.md`.
 
 **Scope boundaries are deliberate.** This is not a calendar, not a to-do app,
-and not a quota-based habit tracker. See `docs/adr/` for the full rationale.
+and not a quota-based habit tracker. See `docs.md` for the overall summary.
 
 ---
 
@@ -57,8 +57,7 @@ packages/
     app/src/test/       Pure JVM + Robolectric unit tests.
     app/src/testDebug/  Compose UI tests (ui-test-manifest is debug-only).
     app/schemas/        Exported Room schema (keep in sync with migrations).
-docs/
-  adr/                  Architecture decision records.
+docs.md               Overall project documentation.
 ```
 
 `app.takalif.core` is pure **by design**. This is what makes the generator and
@@ -67,7 +66,7 @@ important structural constraint in the repository.
 
 The frozen TypeScript server/PWA/desktop/companion line lives at tag `v0.1.0`
 in git history. It was removed from `main` after the Android port reached
-parity (ADR 0020). Do not resurrect it.
+parity. Do not resurrect it.
 
 ---
 
@@ -87,9 +86,9 @@ cd packages/android
 Windows use `gradlew.bat` (or `./gradlew` from Git Bash). The debug APK lands at
 `app/build/outputs/apk/debug/app-debug.apk`.
 
-Release signing and publishing are described in `docs/releasing.md`. Keystore
-material (`*.jks`, `*.keystore`, `keystore.properties`) is gitignored and must
-never be committed.
+Release signing and publishing are described in `docs.md`. Keystore material
+(`*.jks`, `*.keystore`, `keystore.properties`) is gitignored and must never be
+committed.
 
 ---
 
@@ -141,10 +140,10 @@ every task done after dinner as failed.
 ### 4.6 Timezone is stored app state
 
 The timezone is auto-detected from the device **once, on first launch**, stored
-in `settings.timezone`, and editable in Settings from then on (ADR 0020,
-revising the server-era rule). Every day-boundary calculation reads the stored
-value; never read the device timezone ad hoc per operation. Two devices in two
-zones no longer exist: there is one device and one ledger.
+in `settings.timezone`, and editable in Settings from then on. Every day-boundary
+calculation reads the stored value; never read the device timezone ad hoc per
+operation. Two devices in two zones no longer exist: there is one device and
+one ledger.
 
 ---
 
@@ -214,7 +213,7 @@ Use the layer as a namespace when the change is scoped to one part of the app:
 feat/android/notifications
 fix/core/occurrence-reset
 fix/data/restore-rollback
-docs/adr-edge-only-android-app
+docs/consolidate-docs
 ```
 
 Keep the branch focused on one logical change. A branch that fixes the
@@ -352,18 +351,17 @@ the reasoning that does not fit in a single line.
 - **A second recurrence implementation.** RRULE syntax stays inside
   `core/Rrule.kt`.
 - **Scope creep on accounts, sync, cloud, sharing, or a server.** The app has no
-  network permission and one writer; see ADR 0020.
+  network permission and one writer; see `docs.md`.
 
 ---
 
 ## 10. Decisions
 
-`docs/adr/` records the reasoning behind each architectural choice. Before
+`docs.md` is the single public overview of the app and its architecture. Before
 changing something structural — the data model, the materialization strategy,
-the status set, the notification model — read the relevant ADR and open a PR
-that supersedes it rather than editing history. ADR 0020 (edge-only Android
-app) supersedes 0006 (PWA + self-hosted server), 0008 (container packaging) and
-0019 (offline companion).
+the status set, the notification model — keep the invariants in §4 intact and
+update `docs.md` when the structure changes. The frozen server line at tag
+`v0.1.0` is kept only for history and is not part of `main`.
 
 `Plan.md` is the maintainer's local roadmap. It is gitignored and not part of
 the project's public documentation.

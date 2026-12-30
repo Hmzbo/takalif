@@ -1,9 +1,9 @@
 package app.takalif.ui
 
 import android.content.Context
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,6 +13,7 @@ import app.takalif.core.OccurrenceStatus
 import app.takalif.data.CreateRuleInput
 import app.takalif.data.TakalifDatabase
 import app.takalif.data.TakalifRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,11 +29,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Compose UI test for Today: the core loop — see the day's task, tap a status
  * chip, and the repository records it.
  */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TodayScreenTest {
 
-    private val composeRule = createComposeRule()
+    private val composeRule = createComposeRule(Dispatchers.Main)
 
     private var db: TakalifDatabase? = null
 
@@ -47,6 +49,8 @@ class TodayScreenTest {
         db = room
         return TakalifRepository(room, clock = { Instant.parse("2026-09-30T12:00:00.000Z") })
     }
+
+    private fun waitForText(text: String) = composeRule.waitForText(text)
 
     @Test
     fun tappingDoneMarksTodayOccurrenceDone() {
@@ -76,16 +80,13 @@ class TodayScreenTest {
         }
         // The initial load runs in a LaunchedEffect on Room's query executor,
         // which waitForIdle() does not track; wait for the card to render.
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Workout").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("Workout")
         composeRule.onNodeWithText("Workout").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Mark Workout done").performClick()
         // onMutated fires only after the repo call (including its trailing
         // materialize) has finished, so nothing is still touching the database
         // when the test tears down.
-        composeRule.waitUntil(5_000) { mutated.get() }
-        composeRule.waitForIdle()
+        composeRule.waitUntilPumping("mutation callback") { mutated.get() }
         val occ = runBlocking { repo.occurrencesOn("2026-09-30").single() }
         assertEquals(OccurrenceStatus.DONE, occ.status)
     }
@@ -105,9 +106,7 @@ class TodayScreenTest {
                 )
             }
         }
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("New task").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("New task")
         composeRule.onNodeWithText("Start with a template").assertExists()
         composeRule.onNodeWithText("Workout · Mon, Wed, Fri").assertExists()
     }
