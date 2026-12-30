@@ -6,6 +6,7 @@ import app.takalif.core.Dates
 import app.takalif.core.OccurrenceCounts
 import app.takalif.core.Settings
 import app.takalif.core.Timezones
+import app.takalif.core.TrendUnit
 import app.takalif.core.calendarMonthName
 import java.time.format.TextStyle
 import java.util.Locale
@@ -27,12 +28,76 @@ fun formatCounts(counts: OccurrenceCounts): String {
     return if (counts.skipped > 0) "$base · ${counts.skipped} skipped" else base
 }
 
-/** `"2026-10-04"` → `"Sun 4 Oct"`. */
-fun formatDayLabel(date: String): String {
+/** `"2026-10-04"` → `"Sun 4 Oct"`. [locale] lets calendar headers localize. */
+fun formatDayLabel(date: String, locale: Locale = Locale.ENGLISH): String {
     val d = Dates.parseDate(date)
-    val dow = d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
-    val month = d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+    val dow = d.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+    val month = d.month.getDisplayName(TextStyle.SHORT, locale)
     return "$dow ${d.dayOfMonth} $month"
+}
+
+/** `"2026-10-05"` → `"Mon"` (localized short weekday for calendar headers). */
+fun formatWeekdayShort(date: String, locale: Locale = Locale.ENGLISH): String =
+    Dates.parseDate(date).dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+
+/** `"2026-10-05"` → `"October 2026"` (localized month heading). */
+fun formatMonthYear(date: String, locale: Locale = Locale.ENGLISH): String {
+    val d = Dates.parseDate(date)
+    val month = d.month.getDisplayName(TextStyle.FULL, locale)
+    return "$month ${d.year}"
+}
+
+/**
+ * Readable trend bucket label: day, 7-day span or month, widening month labels
+ * with a year when the range crosses a year boundary.
+ */
+fun formatTrendLabel(
+    bucket: String,
+    unit: TrendUnit,
+    rangeTo: String,
+    includeYear: Boolean = false,
+): String {
+    val d = Dates.parseDate(bucket)
+    val short = { month: java.time.Month -> month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }
+    return when (unit) {
+        TrendUnit.DAY -> {
+            val base = "${d.dayOfMonth} ${short(d.month)}"
+            if (includeYear) "$base ${d.year}" else base
+        }
+        TrendUnit.WEEK -> {
+            val end = Dates.minDate(rangeTo, Dates.addDays(bucket, 6))
+            val e = Dates.parseDate(end)
+            val base = if (d.month == e.month && d.year == e.year) {
+                "${d.dayOfMonth}–${e.dayOfMonth} ${short(d.month)}"
+            } else {
+                "${d.dayOfMonth} ${short(d.month)}–${e.dayOfMonth} ${short(e.month)}"
+            }
+            if (includeYear) "$base ${d.year}" else base
+        }
+        TrendUnit.MONTH -> {
+            val month = short(d.month)
+            if (includeYear) "$month ${d.year}" else month
+        }
+    }
+}
+
+private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
+
+/** Human status for the Settings backup nudge. */
+fun formatBackupNudge(lastBackupMillis: Long?, nowMillis: Long): String {
+    if (lastBackupMillis == null) return "No backup yet — export one to keep your ledger safe."
+    val days = ((nowMillis - lastBackupMillis).coerceAtLeast(0L)) / DAY_MILLIS
+    return when {
+        days == 0L -> "Last backup: today."
+        days == 1L -> "Last backup: yesterday."
+        days < 30L -> "Last backup: $days days ago."
+        else -> "Last backup: $days days ago — consider exporting a fresh backup."
+    }
+}
+
+fun backupNeedsNudge(lastBackupMillis: Long?, nowMillis: Long): Boolean {
+    if (lastBackupMillis == null) return true
+    return nowMillis - lastBackupMillis > 30 * DAY_MILLIS
 }
 
 /** `"2026-10-04"` → `"Sunday, 4 October 2026"` for the Today headline. */

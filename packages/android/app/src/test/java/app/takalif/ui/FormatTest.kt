@@ -5,6 +5,7 @@ import app.takalif.core.OccurrenceCounts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Ported from the v0.1.0 web client's format tests. */
@@ -71,6 +72,54 @@ class FormatTest {
         assertEquals("21 Rabi' II 1448", formatHijriDate("2026-10-02", CalendarKind.ISLAMIC_UMALQURA))
         assertNull(formatHijriDate("2026-10-02", CalendarKind.GREGORIAN))
         assertNull(hijriSubLabel("2026-10-02", null))
+    }
+
+    @Test fun trendLabelsAdaptToBucketGranularity() {
+        assertEquals("28 Sep", formatTrendLabel("2026-09-28", app.takalif.core.TrendUnit.DAY, "2026-09-30"))
+        assertEquals(
+            "1–7 Sep",
+            formatTrendLabel("2026-09-01", app.takalif.core.TrendUnit.WEEK, "2026-09-30"),
+        )
+        assertEquals(
+            "29 Sep–5 Oct",
+            formatTrendLabel("2026-09-29", app.takalif.core.TrendUnit.WEEK, "2026-10-05"),
+        )
+        assertEquals(
+            "30 Sep–6 Oct",
+            formatTrendLabel("2026-09-30", app.takalif.core.TrendUnit.WEEK, "2026-10-06"),
+        )
+        assertEquals("Sep", formatTrendLabel("2026-09-01", app.takalif.core.TrendUnit.MONTH, "2026-09-30"))
+        assertEquals(
+            "Oct 2025",
+            formatTrendLabel("2025-10-01", app.takalif.core.TrendUnit.MONTH, "2026-09-30", includeYear = true),
+        )
+    }
+
+    @Test fun calendarHeadersCanLocalize() {
+        assertEquals("Mon", formatWeekdayShort("2026-10-05"))
+        assertEquals("October 2026", formatMonthYear("2026-10-05"))
+        assertEquals("lun.", formatWeekdayShort("2026-10-05", java.util.Locale.FRENCH))
+    }
+
+    @Test fun backupNudgeTracksAgeAndStaleness() {
+        val now = 1_800_000_000_000L
+        assertEquals(
+            "No backup yet — export one to keep your ledger safe.",
+            formatBackupNudge(null, now),
+        )
+        assertTrue(backupNeedsNudge(null, now))
+        assertEquals("Last backup: today.", formatBackupNudge(now - 1_000, now))
+        assertTrue(!backupNeedsNudge(now - 1_000, now))
+        assertEquals("Last backup: yesterday.", formatBackupNudge(now - 24 * 60 * 60 * 1000L, now))
+        assertEquals(
+            "Last backup: 31 days ago — consider exporting a fresh backup.",
+            formatBackupNudge(now - 31 * 24 * 60 * 60 * 1000L, now),
+        )
+        assertEquals(
+            "Last backup: 3 days ago.",
+            formatBackupNudge(now - 3 * 24 * 60 * 60 * 1000L, now),
+        )
+        assertTrue(backupNeedsNudge(now - 31 * 24 * 60 * 60 * 1000L, now))
     }
 
     @Test fun calendarLabels() {
