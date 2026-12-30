@@ -150,11 +150,74 @@ fun computeStreak(occurrences: List<Occurrence>, today: LocalDate): Streak {
     )
 }
 
+/** Granularity of a trend series, chosen from the length of the range. */
+enum class TrendUnit(val label: String) {
+    DAY("Daily"),
+    WEEK("Weekly"),
+    MONTH("Monthly"),
+}
+
 data class TrendPoint(
+    /** Start date of the bucket (a day, 7-day span from the range start, or month). */
     val bucket: LocalDate,
     val adherence: Double?,
     val counts: OccurrenceCounts,
 )
+
+/**
+ * Pick a readable trend resolution: weeks get daily points, months get
+ * weekly spans, and quarters/years get monthly points.
+ */
+fun trendUnitFor(from: LocalDate, to: LocalDate): TrendUnit {
+    val span = Dates.daysBetween(from, to)
+    return when {
+        span <= 9 -> TrendUnit.DAY
+        span <= 44 -> TrendUnit.WEEK
+        else -> TrendUnit.MONTH
+    }
+}
+
+private fun trendPoint(bucket: LocalDate, rows: List<Occurrence>): TrendPoint {
+    val counts = countOccurrences(rows)
+    val denominator = counts.done + counts.missed
+    return TrendPoint(
+        bucket = bucket,
+        adherence = if (denominator == 0) null else counts.done.toDouble() / denominator,
+        counts = counts,
+    )
+}
+
+/** Adherence per civil day over [from]..[to], including empty days as null. */
+fun dailyTrend(
+    occurrences: List<Occurrence>,
+    from: LocalDate,
+    to: LocalDate,
+): List<TrendPoint> {
+    if (from > to) return emptyList()
+    val byDate = occurrences.groupBy { it.scheduledDate }
+    return Dates.eachDate(from, to).map { day ->
+        trendPoint(day, byDate[day].orEmpty())
+    }
+}
+
+/** Adherence in 7-day spans starting at [from], so partial final spans are kept. */
+fun weeklyTrend(
+    occurrences: List<Occurrence>,
+    from: LocalDate,
+    to: LocalDate,
+): List<TrendPoint> {
+    if (from > to) return emptyList()
+    val byDate = occurrences.groupBy { it.scheduledDate }
+    val out = mutableListOf<TrendPoint>()
+    var cursor = from
+    while (cursor <= to) {
+        val end = Dates.minDate(to, Dates.addDays(cursor, 6))
+        val rows = Dates.eachDate(cursor, end).flatMap { byDate[it].orEmpty() }
+        out.add(trendPoint(cursor, rows))
+        cursor = Dates.addDays(end, 1)
+    }
+    return out
+}
 
 /**
  * Adherence bucketed by month, for a sparkline across months. Single pass:
@@ -171,14 +234,20 @@ fun monthlyTrend(
         grouped.getOrPut(occ.scheduledDate.take(7)) { mutableListOf() }.add(occ)
     }
     return Dates.eachMonth(from, to).map { bucket ->
-        val counts = countOccurrences(grouped[bucket.take(7)] ?: emptyList())
-        val denominator = counts.done + counts.missed
-        TrendPoint(
-            bucket = bucket,
-            adherence = if (denominator == 0) null else counts.done.toDouble() / denominator,
-            counts = counts,
-        )
+        trendPoint(bucket, grouped[bucket.take(7)] ?: emptyList())
     }
+}
+
+/** Range-appropriate trend series; the default unit follows [trendUnitFor]. */
+fun trendForRange(
+    occurrences: List<Occurrence>,
+    from: LocalDate,
+    to: LocalDate,
+    unit: TrendUnit = trendUnitFor(from, to),
+): List<TrendPoint> = when (unit) {
+    TrendUnit.DAY -> dailyTrend(occurrences, from, to)
+    TrendUnit.WEEK -> weeklyTrend(occurrences, from, to)
+    TrendUnit.MONTH -> monthlyTrend(occurrences, from, to)
 }
 
 data class RuleBreakdown(
@@ -194,6 +263,7 @@ data class PeriodReport(
     val overall: AdherenceSummary,
     val trend: List<TrendPoint>,
     val perRule: List<RuleBreakdown>,
+    val trendUnit: TrendUnit = TrendUnit.MONTH,
 )
 
 /** Minimal rule projection a report needs: id, title, streak opt-in. */
@@ -212,11 +282,13 @@ fun buildReport(
     rules: List<RuleSummaryRef>,
 ): PeriodReport {
     val inRange = occurrences.filter { Dates.isWithin(it.scheduledDate, from, to) }
+    val trendUnit = trendUnitFor(from, to)
     return PeriodReport(
         from = from,
         to = to,
         overall = summarise(inRange, today, settings),
-        trend = monthlyTrend(inRange, from, to),
+        trend = trendForRange(inRange, from, to, trendUnit),
+        trendUnit = trendUnit,
         perRule = rules.mapNotNull { rule ->
             val slice = inRange.filter { it.ruleId == rule.id }
             if (slice.isEmpty()) {

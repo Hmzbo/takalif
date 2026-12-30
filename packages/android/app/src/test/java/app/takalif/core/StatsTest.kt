@@ -220,6 +220,60 @@ class StatsTest {
         assertEquals(6.0 / 7.0, report.trend[2].adherence!!, 1e-6)
     }
 
+    @Test fun choosesReadableTrendGranularityForTheRange() {
+        assertEquals(TrendUnit.DAY, trendUnitFor("2026-09-24", "2026-09-30"))
+        assertEquals(TrendUnit.WEEK, trendUnitFor("2026-09-01", "2026-09-30"))
+        assertEquals(TrendUnit.MONTH, trendUnitFor("2026-07-01", "2026-09-30"))
+    }
+
+    @Test fun dailyTrendCoversEveryDayInAWeekIncludingEmptyDays() {
+        val rows = listOf(
+            occ(OccurrenceStatus.DONE, scheduledDate = "2026-09-28"),
+            occ(OccurrenceStatus.MISSED, scheduledDate = "2026-09-30"),
+        )
+        val points = dailyTrend(rows, "2026-09-24", "2026-09-30")
+        assertEquals(7, points.size)
+        assertEquals("2026-09-24", points.first().bucket)
+        assertEquals("2026-09-30", points.last().bucket)
+        assertNull(points.first().adherence)
+        assertEquals(1.0, points[4].adherence!!, 1e-9)
+        assertEquals(0.0, points[6].adherence!!, 1e-9)
+    }
+
+    @Test fun weeklyTrendSpansMonthWithPartialFinalBucket() {
+        val rows = listOf(
+            occ(OccurrenceStatus.DONE, scheduledDate = "2026-09-01"),
+            occ(OccurrenceStatus.MISSED, scheduledDate = "2026-09-07"),
+            occ(OccurrenceStatus.DONE, scheduledDate = "2026-09-29"),
+            occ(OccurrenceStatus.SKIPPED, scheduledDate = "2026-09-30"),
+        )
+        val points = weeklyTrend(rows, "2026-09-01", "2026-09-30")
+        assertEquals(
+            listOf("2026-09-01", "2026-09-08", "2026-09-15", "2026-09-22", "2026-09-29"),
+            points.map { it.bucket },
+        )
+        assertEquals(0.5, points[0].adherence!!, 1e-9)
+        assertNull(points[1].adherence)
+        assertEquals(1.0, points[4].adherence!!, 1e-9)
+        assertEquals(1, points[4].counts.skipped)
+    }
+
+    @Test fun buildReportUsesRangeAppropriateTrend() {
+        val week = buildReport(
+            S, TODAY, "2026-09-24", "2026-09-30", reportRows(),
+            listOf(RuleSummaryRef("r1", "Workout", trackStreak = false)),
+        )
+        assertEquals(TrendUnit.DAY, week.trendUnit)
+        assertEquals(7, week.trend.size)
+
+        val month = buildReport(
+            S, TODAY, "2026-09-01", "2026-09-30", reportRows(),
+            listOf(RuleSummaryRef("r1", "Workout", trackStreak = false)),
+        )
+        assertEquals(TrendUnit.WEEK, month.trendUnit)
+        assertEquals(5, month.trend.size)
+    }
+
     @Test fun omitsRulesWithNoActivityInThePeriod() {
         val report = buildReport(
             S, TODAY, "2026-09-01", "2026-09-30", reportRows(),

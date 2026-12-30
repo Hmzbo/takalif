@@ -1,12 +1,14 @@
 package app.takalif.data
 
 import androidx.room.withTransaction
+import app.takalif.core.AdherenceSummary
 import app.takalif.core.BackupDocument
 import app.takalif.core.BackupInput
 import app.takalif.core.CalendarKind
 import app.takalif.core.DEFAULT_SETTINGS
 import app.takalif.core.FailedRule
 import app.takalif.core.RecoveryPrompt
+import app.takalif.core.Streak
 import app.takalif.core.Dates
 import app.takalif.core.GeneratorInput
 import app.takalif.core.GeneratorPlan
@@ -24,9 +26,11 @@ import app.takalif.core.SkipPeriod
 import app.takalif.core.Timezones
 import app.takalif.core.buildBackup
 import app.takalif.core.buildReport
+import app.takalif.core.computeStreak
 import app.takalif.core.expandRRule
 import app.takalif.core.generatePlan
 import app.takalif.core.safeWindowDays
+import app.takalif.core.summarise
 import app.takalif.core.validateRRule
 import java.time.Instant
 import java.util.UUID
@@ -117,6 +121,16 @@ data class DaySnapshot(
     val rules: Map<String, Rule>,
     val recoveryPrompt: RecoveryPrompt?,
     val failedRules: List<FailedRule>,
+)
+
+/** Per-rule detail data for a date range: summary, optional streak and rows. */
+data class RuleReport(
+    val rule: Rule,
+    val from: String,
+    val to: String,
+    val occurrences: List<Occurrence>,
+    val summary: AdherenceSummary,
+    val streak: Streak?,
 )
 
 /**
@@ -951,6 +965,28 @@ class TakalifRepository(
             to = to,
             occurrences = occurrences,
             rules = rules.map { RuleSummaryRef(it.id, it.title, it.trackStreak) },
+        )
+    }
+
+    /** One task's detail view: its rows in range, adherence summary and opt-in streak. */
+    suspend fun buildRuleReport(ruleId: String, from: String, to: String): RuleReport? {
+        require(Dates.isValidDate(from) && Dates.isValidDate(to)) { "from and to must be YYYY-MM-DD" }
+        require(to >= from) { "to must not precede from" }
+        require(Dates.daysBetween(from, to) <= MAX_WINDOW_DAYS) { "range must not exceed $MAX_WINDOW_DAYS days" }
+        materialize()
+        val rule = ruleDao.byId(ruleId)?.toDomain() ?: return null
+        val settings = settings()
+        val today = safeToday(settings, clock())
+        val occurrences = occurrenceDao.between(from, to)
+            .map { it.toDomain() }
+            .filter { it.ruleId == ruleId }
+        return RuleReport(
+            rule = rule,
+            from = from,
+            to = to,
+            occurrences = occurrences,
+            summary = summarise(occurrences, today, settings),
+            streak = if (rule.trackStreak) computeStreak(occurrences, today) else null,
         )
     }
 
