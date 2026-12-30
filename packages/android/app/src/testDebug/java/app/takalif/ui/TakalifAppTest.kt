@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,9 +17,11 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import app.takalif.data.CreateRuleInput
 import app.takalif.data.TakalifDatabase
 import app.takalif.data.TakalifRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -100,6 +104,43 @@ class TakalifAppTest {
 
         composeRule.onNodeWithTag("nav-today").performClick()
         waitForTabSelected(Tab.TODAY)
+    }
+
+    @Test
+    fun statsRuleOpensDetailOverlayAndBackReturnsToStats() {
+        val repo = newRepo()
+        val rule = runBlocking {
+            repo.createRule(
+                CreateRuleInput(
+                    title = "Workout",
+                    rrule = "FREQ=DAILY",
+                    dtstartDate = "2026-09-30",
+                    createdDate = "2026-09-30",
+                ),
+            )
+        }
+        val viewModel = TakalifViewModel(repo)
+        composeRule.setContent {
+            TakalifTheme(dynamicColor = false) {
+                TakalifApp(viewModel = viewModel, deviceTimeZone = "UTC")
+            }
+        }
+        waitForTabSelected(Tab.TODAY)
+        composeRule.onNodeWithTag("nav-stats").performClick()
+        waitForText("Adherence")
+        waitForText("Workout")
+        composeRule.onNodeWithTag("stat-card-${rule.id}")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitUntilPumping("detail overlay") {
+            composeRule.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(composeRule.onAllNodesWithTag("nav-today").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        waitForTabSelected(Tab.STATS)
+        composeRule.waitUntilPumping("bottom bar returns") {
+            composeRule.onAllNodesWithTag("nav-today").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test

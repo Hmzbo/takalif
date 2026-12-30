@@ -34,6 +34,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -301,6 +303,97 @@ fun DateField(
             },
         ) {
             DatePicker(state = state)
+        }
+    }
+}
+
+/** A date-range picker field (inclusive start/end). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateRangeField(
+    label: String,
+    start: String,
+    end: String,
+    onRangeChange: (String, String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "Choose dates",
+    supportingText: String? = null,
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    val startParsed = runCatching { Dates.parseDate(start) }.getOrNull()
+    val endParsed = runCatching { Dates.parseDate(end) }.getOrNull()
+    val display = when {
+        startParsed == null -> start
+        endParsed == null || end == start -> formatDateMedium(start)
+        else -> "${formatDateMedium(start)} → ${formatDateMedium(end)}"
+    }
+    PickerField(
+        label = label,
+        value = display,
+        placeholder = placeholder,
+        onClick = { showPicker = true },
+        modifier = modifier,
+        supportingText = supportingText,
+        trailingIcon = {
+            Icon(
+                Icons.Default.DateRange,
+                contentDescription = "Pick $label",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+    )
+    if (showPicker) {
+        val state = rememberDateRangePickerState(
+            initialSelectedStartDateMillis = startParsed
+                ?.atStartOfDay(ZoneOffset.UTC)
+                ?.toInstant()
+                ?.toEpochMilli(),
+            initialSelectedEndDateMillis = endParsed
+                ?.atStartOfDay(ZoneOffset.UTC)
+                ?.toInstant()
+                ?.toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            confirmButton = {
+                TextButton(
+                    enabled = state.selectedStartDateMillis != null,
+                    onClick = {
+                        val pickedStart = state.selectedStartDateMillis?.let { millis ->
+                            Instant.ofEpochMilli(millis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                                .toString()
+                        }
+                        if (pickedStart != null) {
+                            val pickedEnd = state.selectedEndDateMillis?.let { millis ->
+                                Instant.ofEpochMilli(millis)
+                                    .atZone(ZoneOffset.UTC)
+                                    .toLocalDate()
+                                    .toString()
+                            }
+                            onRangeChange(pickedStart, pickedEnd ?: pickedStart)
+                        }
+                        showPicker = false
+                    },
+                ) { Text("OK") }
+            },
+            dismissButton = {
+                Row {
+                    if (start.isNotBlank()) {
+                        TextButton(onClick = {
+                            onRangeChange("", "")
+                            showPicker = false
+                        }) { Text("Clear") }
+                    }
+                    TextButton(onClick = { showPicker = false }) { Text("Cancel") }
+                }
+            },
+        ) {
+            DateRangePicker(
+                state = state,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

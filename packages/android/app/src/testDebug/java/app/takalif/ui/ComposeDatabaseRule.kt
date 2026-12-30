@@ -2,6 +2,7 @@ package app.takalif.ui
 
 import android.os.Looper
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import java.time.Duration
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.room.RoomDatabase
 import org.junit.rules.ExternalResource
@@ -50,7 +51,9 @@ internal fun ComposeTestRule.waitUntilPumping(
         // looper and advance Compose frames without waitForIdle(): the loading
         // spinner is an infinite animation, so idling would stall behind it.
         Thread.sleep(15)
-        runCatching { shadowOf(Looper.getMainLooper()).idle() }
+        // Advance the Robolectric main looper's clock too, so delayed work
+        // (debounced auto-save, animations) can fire under tests.
+        runCatching { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
         runCatching { mainClock.advanceTimeByFrame() }
         if (runCatching(condition).getOrDefault(false)) return
         if (System.currentTimeMillis() >= deadline) {

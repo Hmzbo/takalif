@@ -15,8 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,12 +49,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.takalif.core.CalendarKind
 import app.takalif.core.Dates
-import app.takalif.core.GREGORIAN_MONTH_NAMES
 import app.takalif.core.Occurrence
 import app.takalif.core.OccurrenceStatus
 import app.takalif.core.Rule
 import app.takalif.core.Settings
 import app.takalif.data.TakalifRepository
+import java.util.Locale
 
 enum class CalendarMode(val label: String) { WEEK("Week"), MONTH("Month") }
 
@@ -118,19 +118,23 @@ fun CalendarScreen(
         occurrences.orEmpty().groupBy { it.scheduledDate }
     }
 
+    val locale = Locale.getDefault()
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(12.dp),
+            .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = when {
                     range == null -> "Calendar"
-                    mode == CalendarMode.WEEK -> "Week of ${formatDayLabel(range.from)}"
-                    else -> "${GREGORIAN_MONTH_NAMES[(range.month ?: 1) - 1]} ${range.year}"
+                    mode == CalendarMode.WEEK -> "Week of ${formatDayLabel(range.from, locale)}"
+                    else -> formatMonthYear(
+                        "${range.year}-${(range.month ?: 1).toString().padStart(2, '0')}-01",
+                        locale,
+                    )
                 },
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
@@ -156,7 +160,7 @@ fun CalendarScreen(
                     shiftMonth(monthFirst(b), -1)
                 }
             }) {
-                Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "Previous ${mode.label.lowercase()}")
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous ${mode.label.lowercase()}")
             }
             TextButton(onClick = { anchor = null }) {
                 Text(if (mode == CalendarMode.WEEK) "This week" else "This month")
@@ -169,7 +173,7 @@ fun CalendarScreen(
                     shiftMonth(monthFirst(b), 1)
                 }
             }) {
-                Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Next ${mode.label.lowercase()}")
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next ${mode.label.lowercase()}")
             }
         }
 
@@ -183,18 +187,21 @@ fun CalendarScreen(
         if (mode == CalendarMode.WEEK) {
             range.cells.forEach { day ->
                 val items = byDate[day].orEmpty()
-                Card(Modifier.fillMaxWidth()) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClickLabel = "Open day") { onSelectDate(day) },
+                ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(onClickLabel = "Open day") { onSelectDate(day) }
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    formatDayLabel(day),
+                                    formatDayLabel(day, locale),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = if (day == today) FontWeight.Bold else FontWeight.Medium,
                                     color = if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -250,8 +257,9 @@ fun CalendarScreen(
                             if (items.size > MAX_SHOWN) {
                                 Text(
                                     "+${items.size - MAX_SHOWN} more",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
@@ -260,7 +268,9 @@ fun CalendarScreen(
             }
         } else {
             // Month grid
-            val weekdays = weekDays(weekStart("2026-10-05")).map { formatDayLabel(it).substringBefore(" ") }
+            val weekdays = weekDays(weekStart("2026-10-05")).map {
+                formatWeekdayShort(it, locale)
+            }
             Row(Modifier.fillMaxWidth()) {
                 weekdays.forEach { w ->
                     Text(
@@ -303,7 +313,7 @@ fun CalendarScreen(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 52.dp)
+                                .heightIn(min = 56.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     if (isToday) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
@@ -335,12 +345,16 @@ fun CalendarScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                items.take(3).forEach { occ -> StatusGlyph(occ.status, size = 9.dp) }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                items.take(3).forEach { occ -> StatusGlyph(occ.status, size = 11.dp) }
                                 if (items.size > 3) {
                                     Text(
                                         "+${items.size - 3}",
-                                        fontSize = 8.sp,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
                                     )
                                 }

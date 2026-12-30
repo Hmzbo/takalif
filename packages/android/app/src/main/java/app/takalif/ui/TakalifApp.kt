@@ -7,10 +7,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,7 +47,7 @@ import kotlinx.coroutines.launch
 enum class Tab(val label: String, val icon: ImageVector) {
     TODAY("Today", Icons.Default.Check),
     CALENDAR("Calendar", Icons.Default.DateRange),
-    TASKS("Tasks", Icons.Default.List),
+    TASKS("Tasks", Icons.AutoMirrored.Filled.List),
     STATS("Stats", Icons.Default.Star),
     SETTINGS("Settings", Icons.Default.Settings),
 }
@@ -88,6 +88,7 @@ fun TakalifApp(
     var formOpen by rememberSaveable { mutableStateOf(false) }
     var editingRuleId by rememberSaveable { mutableStateOf<String?>(null) }
     var templateId by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailRuleId by rememberSaveable { mutableStateOf<String?>(null) }
     val editingRule: Rule? = editingRuleId?.let { id -> state.rules.firstOrNull { it.id == id } }
     val formTemplate: QuickTaskTemplate? = templateId?.let { id ->
         QUICK_TASK_TEMPLATES.firstOrNull { it.id == id }
@@ -111,6 +112,15 @@ fun TakalifApp(
         formOpen = false
         editingRuleId = null
         templateId = null
+    }
+    val detailRule: Rule? = detailRuleId?.let { id -> state.rules.firstOrNull { it.id == id } }
+
+    // If the rule being viewed disappeared (e.g. restore replaced the dataset),
+    // close the detail screen instead of leaving a stale overlay.
+    LaunchedEffect(detailRuleId, state.rules, detailRule) {
+        if (detailRuleId != null && detailRule == null) {
+            detailRuleId = null
+        }
     }
 
     // If the rule being edited disappeared (e.g. restore replaced the dataset),
@@ -139,7 +149,7 @@ fun TakalifApp(
 
     // System back from a secondary page returns to Today before leaving.
     BackHandler(
-        enabled = !formOpen && pagerState.currentPage != Tab.TODAY.ordinal,
+        enabled = !formOpen && detailRuleId == null && pagerState.currentPage != Tab.TODAY.ordinal,
     ) {
         scope.launch { pagerState.animateScrollToPage(Tab.TODAY.ordinal) }
     }
@@ -151,14 +161,14 @@ fun TakalifApp(
         modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            if (!formOpen && pagerState.currentPage == Tab.TODAY.ordinal) {
+            if (!formOpen && detailRuleId == null && pagerState.currentPage == Tab.TODAY.ordinal) {
                 FloatingActionButton(onClick = openNewTask) {
                     Icon(Icons.Default.Add, contentDescription = "New task")
                 }
             }
         },
         bottomBar = {
-            if (!formOpen) {
+            if (!formOpen && detailRuleId == null) {
                 NavigationBar {
                     Tab.entries.forEachIndexed { index, item ->
                         NavigationBarItem(
@@ -213,6 +223,7 @@ fun TakalifApp(
                     Tab.STATS -> StatsScreen(
                         repo = viewModel.repo,
                         refreshToken = revision,
+                        onOpenRule = { detailRuleId = it },
                     )
                     Tab.SETTINGS -> SettingsScreen(
                         repo = viewModel.repo,
@@ -220,6 +231,9 @@ fun TakalifApp(
                         onMutated = onMutated,
                         initialSettings = state.settings,
                         initialSkipPeriods = state.skipPeriods,
+                        onLeave = {
+                            scope.launch { pagerState.animateScrollToPage(Tab.TODAY.ordinal) }
+                        },
                     )
                 }
             }
@@ -253,6 +267,27 @@ fun TakalifApp(
                                 }
                             },
                             onCancel = closeForm,
+                        )
+                    }
+                }
+            } else if (detailRuleId != null) {
+                Surface(Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent()
+                                    }
+                                }
+                            },
+                    ) {
+                        RuleDetailScreen(
+                            repo = viewModel.repo,
+                            ruleId = detailRuleId!!,
+                            refreshToken = revision,
+                            onBack = { detailRuleId = null },
                         )
                     }
                 }

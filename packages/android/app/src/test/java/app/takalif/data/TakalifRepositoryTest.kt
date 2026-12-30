@@ -523,7 +523,40 @@ class TakalifRepositoryTest {
         assertEquals(29, report.overall.counts.missed)
         assertEquals(1.0 / 30.0, report.overall.adherence!!, 1e-6)
         assertEquals(listOf(rule.id), report.perRule.map { it.ruleId })
-        assertEquals(1, report.trend.size)
+        assertEquals(5, report.trend.size)
+    }
+
+    @Test
+    fun buildRuleReportReturnsRowsSummaryAndOptInStreak() = runBlocking {
+        val rule = repo.createRule(
+            CreateRuleInput(
+                title = "Workout",
+                rrule = "FREQ=DAILY",
+                dtstartDate = "2026-09-30",
+                createdDate = "2026-09-30",
+                trackStreak = true,
+            ),
+        )
+        val today = repo.occurrencesOn("2026-09-30").single()
+        repo.changeOccurrenceStatus(today.id, OccurrenceStatus.DONE)
+
+        val report = repo.buildRuleReport(rule.id, "2026-09-01", "2026-09-30")!!
+        assertEquals("Workout", report.rule.title)
+        assertEquals(listOf("2026-09-30"), report.occurrences.map { it.scheduledDate })
+        assertEquals(1, report.summary.counts.done)
+        assertEquals(1.0, report.summary.adherence!!, 0.0)
+        assertEquals(1, report.streak!!.current)
+
+        val noStreak = repo.createRule(
+            CreateRuleInput(
+                title = "Reading",
+                rrule = "FREQ=DAILY",
+                dtstartDate = "2026-09-30",
+                createdDate = "2026-09-30",
+            ),
+        )
+        assertNull(repo.buildRuleReport(noStreak.id, "2026-09-01", "2026-09-30")!!.streak)
+        assertNull(repo.buildRuleReport("missing", "2026-09-01", "2026-09-30"))
     }
 
     // ---- reminders -----------------------------------------------------------

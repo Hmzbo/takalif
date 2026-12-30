@@ -65,9 +65,16 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("Allow notifications first.").assertExists()
 
         scrollable.performScrollToNode(hasText("Backup & export"))
+        composeRule.onNodeWithText(
+            "No backup yet — export one to keep your ledger safe.",
+        ).assertExists()
         composeRule.onNodeWithText("Export backup (JSON)").assertExists()
         composeRule.onNodeWithText("Export ledger (CSV)").assertExists()
         composeRule.onNodeWithText("Export schedules (VTODO)").assertExists()
         composeRule.onNodeWithText("Restore from backup…").assertExists()
+
+        scrollable.performScrollToNode(hasText("About"))
+        composeRule.onNodeWithText("Licences").assertExists()
+        composeRule.onNodeWithText("Reset preferences").assertExists()
     }
 }
