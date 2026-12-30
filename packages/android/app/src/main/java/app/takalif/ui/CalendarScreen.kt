@@ -126,30 +126,27 @@ fun CalendarScreen(
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = when {
-                    range == null -> "Calendar"
-                    mode == CalendarMode.WEEK -> "Week of ${formatDayLabel(range.from, locale)}"
-                    else -> formatMonthYear(
-                        "${range.year}-${(range.month ?: 1).toString().padStart(2, '0')}-01",
-                        locale,
-                    )
-                },
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CalendarMode.entries.forEach { m ->
-                    FilterChip(
-                        selected = mode == m,
-                        onClick = { mode = m },
-                        label = { Text(m.label) },
-                    )
+        ScreenHeader(
+            title = when {
+                range == null -> "Calendar"
+                mode == CalendarMode.WEEK -> "Week of ${formatDayLabel(range.from, locale)}"
+                else -> formatMonthYear(
+                    "${range.year}-${(range.month ?: 1).toString().padStart(2, '0')}-01",
+                    locale,
+                )
+            },
+            actions = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CalendarMode.entries.forEach { m ->
+                        FilterChip(
+                            selected = mode == m,
+                            onClick = { mode = m },
+                            label = { Text(m.label) },
+                        )
+                    }
                 }
-            }
-        }
+            },
+        )
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = {

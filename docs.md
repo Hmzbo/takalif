@@ -58,8 +58,13 @@ was logged, adherence statistics stay correct over time.
 - **Settings** — stored timezone, day rollover, window days and default
   calendar with validated auto-save and a dirty-changes guard; skip periods
   ("time away") with a date-range picker; local reminders; backup hierarchy with
-  a last-backup nudge; and About/privacy/licences/reset preferences. Also CSV
-  and VTODO export.
+  a last-backup nudge; Appearance (brand palette vs Android 12+ dynamic colour);
+  and About/privacy/licences/reset preferences. Also CSV and VTODO export.
+- **Adaptive shell** — `NavigationSuiteScaffold` gives a bottom bar on phones
+  and a navigation rail on wide screens; at ≥840dp Stats uses a side-by-side
+  list-detail layout instead of a full-screen detail overlay. Spring motion,
+  confirm/tick haptics, a branded splash screen and consistent screen headers
+  carry the identity across the app.
 
 Skip periods are inclusive date ranges that materialise inside them as
 `skipped`, excluding them from the adherence denominator. Completing one anyway
@@ -113,6 +118,12 @@ packages/android/app/src/main/java/app/takalif/
   domain mapping and invariants.
 - Materialisation is memoised by day, rollover, settings and a mutation
   revision. `TakalifViewModel` holds shared app state and screens observe it.
+- UI identity: Compose BOM `2026.06.01` (Material 3 `1.4.0`, the newest stable
+  line compatible with compileSdk 36 / AGP 8.13; Material 3 `1.5.0` requires
+  compileSdk 37 and AGP 9.1), custom brand colour schemes, shapes and the
+  bundled IBM Plex Sans Arabic typeface (SIL OFL 1.1). Appearance is a
+  device-local preference: brand palette by default, optional Android 12+
+  dynamic colour.
 - Room schema is version 2 (migration adds per-rule pause state). Exported
   schemas are committed under `packages/android/app/schemas/`. Schema changes
   bump the version and ship an explicit migration — never destructive.
@@ -145,9 +156,11 @@ cd packages/android
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. CI
 runs `./gradlew test assembleDebug assembleRelease --no-daemon`, uploads the
 debug APK, and gates every pull request. Compose UI tests live under
-`app/src/testDebug/`. Robolectric's SDK runtime jar is provisioned through a
-Gradle configuration and copied into `app/build/robolectric-deps`, so unit tests
-run offline without fetching Maven artifacts at test time.
+`app/src/testDebug/`; theme render tests cover light/dark/dynamic, RTL and 200%
+font scale, and pure contrast tests lock the brand palette to WCAG AA.
+Robolectric's SDK runtime jars are provisioned through Gradle configurations
+and copied into `app/build/robolectric-deps`, so unit tests run offline without
+fetching Maven artifacts at test time.
 
 ## Releasing
 

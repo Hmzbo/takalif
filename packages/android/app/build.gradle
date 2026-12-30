@@ -115,25 +115,29 @@ tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
 
 dependencies {
     implementation "androidx.core:core-ktx:1.15.0"
+    implementation "androidx.core:core-splashscreen:1.0.1"
     implementation "androidx.activity:activity-compose:1.9.3"
     implementation "androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7"
     implementation "androidx.lifecycle:lifecycle-runtime-compose:2.8.7"
 
-    // Compose (Material 3)
-    implementation platform("androidx.compose:compose-bom:2024.10.01")
+    // Compose (Material 3 Expressive, BOM 2026.06.01 -> Material 3 1.4.0)
+    implementation platform("androidx.compose:compose-bom:2026.06.01")
     implementation "androidx.compose.ui:ui"
     implementation "androidx.compose.ui:ui-tooling-preview"
     implementation "androidx.compose.material3:material3"
+    implementation "androidx.compose.material3:material3-adaptive-navigation-suite"
+    implementation "androidx.compose.material3:material3-window-size-class"
+    implementation "androidx.compose.material:material-icons-extended"
     debugImplementation "androidx.compose.ui:ui-tooling"
     debugImplementation "androidx.compose.ui:ui-test-manifest"
 
     // Room (SQLite)
-    implementation "androidx.room:room-runtime:2.6.1"
-    implementation "androidx.room:room-ktx:2.6.1"
-    ksp "androidx.room:room-compiler:2.6.1"
+    implementation "androidx.room:room-runtime:2.8.5"
+    implementation "androidx.room:room-ktx:2.8.5"
+    ksp "androidx.room:room-compiler:2.8.5"
 
     // RRULE expansion is implemented in app.takalif.core.Rrule (single seam,
-    // zero dependencies) — see that file's header for the supported subset.
+    // zero dependencies) â€” see that file's header for the supported subset.
 
     // Unit tests (pure core logic, no Android; Robolectric for Room/Compose)
     testImplementation "junit:junit:4.13.2"
@@ -144,12 +148,12 @@ dependencies {
     robolectricSdk35 "org.robolectric:android-all-instrumented:15-robolectric-12650502-i7"
     testImplementation "com.google.truth:truth:1.4.4"
     testImplementation "androidx.test:core:1.6.1"
-    testImplementation platform("androidx.compose:compose-bom:2024.10.01")
+    testImplementation platform("androidx.compose:compose-bom:2026.06.01")
     testImplementation "androidx.compose.ui:ui-test-junit4"
 
     // Instrumented
     androidTestImplementation "androidx.test.ext:junit:1.2.1"
     androidTestImplementation "androidx.test.espresso:espresso-core:3.6.1"
-    androidTestImplementation platform("androidx.compose:compose-bom:2024.10.01")
+    androidTestImplementation platform("androidx.compose:compose-bom:2026.06.01")
     androidTestImplementation "androidx.compose.ui:ui-test-junit4"
 }

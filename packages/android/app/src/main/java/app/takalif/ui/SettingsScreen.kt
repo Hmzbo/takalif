@@ -69,6 +69,8 @@ fun SettingsScreen(
     initialSettings: Settings? = null,
     initialSkipPeriods: List<SkipPeriod>? = null,
     onLeave: () -> Unit = {},
+    dynamicColor: Boolean = false,
+    onDynamicColorChange: (Boolean) -> Unit = {},
 ) {
     var saved by remember { mutableStateOf(initialSettings) }
     var periods by remember { mutableStateOf(initialSkipPeriods ?: emptyList()) }
@@ -209,11 +211,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "header") {
-            Text(
-                "Settings",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-            )
+            ScreenHeader(title = "Settings")
         }
 
         item(key = "general") {
@@ -293,6 +291,37 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+        }
+
+        item(key = "appearance") {
+            SettingsSection("Appearance") {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FilterChip(
+                        selected = !dynamicColor,
+                        onClick = { onDynamicColorChange(false) },
+                        label = { Text("Brand palette") },
+                    )
+                    FilterChip(
+                        selected = dynamicColor,
+                        onClick = { onDynamicColorChange(true) },
+                        enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                        label = { Text("Dynamic colour") },
+                    )
+                }
+                Text(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        "Brand keeps the Quiet Ledger green and ochre. Dynamic colour follows your wallpaper on Android 12+."
+                    } else {
+                        "Brand keeps the Quiet Ledger green and ochre. Dynamic colour needs Android 12 or newer."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
@@ -527,7 +556,8 @@ fun SettingsScreen(
             text = {
                 Text(
                     "Takalif is open source software released under the MIT License. You may use, " +
-                        "copy, modify and distribute it under the terms of that licence.",
+                        "copy, modify and distribute it under the terms of that licence.\n\n" +
+                        "The bundled IBM Plex Sans Arabic typeface is used under the SIL Open Font License 1.1.",
                 )
             },
             confirmButton = {
