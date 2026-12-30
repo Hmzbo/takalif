@@ -40,8 +40,9 @@ was logged, adherence statistics stay correct over time.
 - **Today** — hero date, seven-day strip, one-tap Done with confirm haptic and
   Undo snackbar, secondary Missed / Skipped / Excuse actions, locked-day copy,
   notes, and quick-start templates on first run.
-- **Calendar** — week and month ledger browser with status glyphs; tap any day
-  to open it on Today.
+- **Calendar** — week and month ledger browser with status glyphs, overflow
+  counts on busy days and 48dp-or-larger day cells; localized weekday/month
+  headers and tap any day to open it on Today.
 - **Tasks** — recurring task list with an overflow menu for duplicate,
   pause/resume and archive, plus restore for archived tasks. The task form has
   a plain-language schedule builder: daily, weekdays, weekly days, monthly days,
@@ -49,10 +50,16 @@ was logged, adherence statistics stay correct over time.
   never / on date / after N times. It previews the next three occurrence dates.
   Editing a schedule shows a preview of added, withdrawn and neutralised pending
   rows before applying the change.
-- **Stats** — adherence, streaks (opt-in per task), trends, and per-task
-  summaries over trailing ranges.
-- **Settings** — stored timezone, day rollover, window days, default calendar,
-  skip periods ("time away"), reminders, backup/restore, CSV and VTODO export.
+- **Stats** — adherence ring and stacked bar with direct Done/Missed/Skipped
+  labels, a range-aware trend (daily for weeks, weekly spans for months, monthly
+  for quarters/years), a card/table toggle for task breakdowns, and a per-task
+  detail screen with heatmap, table view and opt-in streak. Streaks are opt-in
+  per task; all figures cover trailing ranges.
+- **Settings** — stored timezone, day rollover, window days and default
+  calendar with validated auto-save and a dirty-changes guard; skip periods
+  ("time away") with a date-range picker; local reminders; backup hierarchy with
+  a last-backup nudge; and About/privacy/licences/reset preferences. Also CSV
+  and VTODO export.
 
 Skip periods are inclusive date ranges that materialise inside them as
 `skipped`, excluding them from the adherence denominator. Completing one anyway
@@ -70,7 +77,10 @@ adherence = done / (done + missed)
 
 Pending and skipped occurrences are excluded from the denominator. With nothing
 elapsed, adherence is shown as `—`, never `0%`. Streaks extend on `done`, break
-on `missed`, treat `skipped` as neutral, and ignore pending days.
+on `missed`, treat `skipped` as neutral, and ignore pending days. The chart uses
+`done`, `missed` and `skipped` segments proportionally; pending is reported
+separately because it has not elapsed yet. Trend buckets are days for a week,
+7-day spans for a month, and months for quarters/years.
 
 ## Recurrence and calendars
 
