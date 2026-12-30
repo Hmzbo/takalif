@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.takalif.R
 import app.takalif.core.CalendarKind
 import app.takalif.core.Dates
 import app.takalif.core.Occurrence
@@ -79,6 +81,7 @@ fun CalendarScreen(
     repo: TakalifRepository,
     refreshToken: Int,
     onSelectDate: (String) -> Unit,
+    weekStartsOn: WeekStart = WeekStart.MONDAY,
 ) {
     var settings by remember { mutableStateOf<Settings?>(null) }
     var today by remember { mutableStateOf<String?>(null) }
@@ -93,17 +96,17 @@ fun CalendarScreen(
     }
 
     val base = anchor ?: today
-    val range: CalRange? = remember(mode, base) {
+    val range: CalRange? = remember(mode, base, weekStartsOn) {
         val b = base ?: return@remember null
         if (mode == CalendarMode.WEEK) {
-            val from = weekStart(b)
+            val from = weekStart(b, weekStartsOn.firstDay)
             val to = Dates.addDays(from, 6)
             CalRange(from, to, weekDays(from))
         } else {
             val first = monthFirst(b)
             val y = first.substring(0, 4).toInt()
             val m = first.substring(5, 7).toInt()
-            val cells = monthGrid(y, m)
+            val cells = monthGrid(y, m, weekStartsOn.firstDay)
             CalRange(cells.first(), cells.last(), cells, month = m, year = y)
         }
     }
@@ -118,7 +121,8 @@ fun CalendarScreen(
         occurrences.orEmpty().groupBy { it.scheduledDate }
     }
 
-    val locale = Locale.getDefault()
+    val locale = appLocale()
+    val context = androidx.compose.ui.platform.LocalContext.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -128,8 +132,11 @@ fun CalendarScreen(
     ) {
         ScreenHeader(
             title = when {
-                range == null -> "Calendar"
-                mode == CalendarMode.WEEK -> "Week of ${formatDayLabel(range.from, locale)}"
+                range == null -> stringResource(R.string.calendar_title)
+                mode == CalendarMode.WEEK -> stringResource(
+                    R.string.calendar_week_of,
+                    formatDayLabel(range.from, locale),
+                )
                 else -> formatMonthYear(
                     "${range.year}-${(range.month ?: 1).toString().padStart(2, '0')}-01",
                     locale,
@@ -141,7 +148,7 @@ fun CalendarScreen(
                         FilterChip(
                             selected = mode == m,
                             onClick = { mode = m },
-                            label = { Text(m.label) },
+                            label = { Text(calendarModeLabel(m)) },
                         )
                     }
                 }
@@ -152,25 +159,45 @@ fun CalendarScreen(
             IconButton(onClick = {
                 val b = base ?: return@IconButton
                 anchor = if (mode == CalendarMode.WEEK) {
-                    Dates.addDays(weekStart(b), -7)
+                    Dates.addDays(weekStart(b, weekStartsOn.firstDay), -7)
                 } else {
                     shiftMonth(monthFirst(b), -1)
                 }
             }) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous ${mode.label.lowercase()}")
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = stringResource(
+                        R.string.calendar_previous,
+                        stringResource(
+                            if (mode == CalendarMode.WEEK) R.string.calendar_weekday_prev else R.string.calendar_weekday_month,
+                        ),
+                    ),
+                )
             }
             TextButton(onClick = { anchor = null }) {
-                Text(if (mode == CalendarMode.WEEK) "This week" else "This month")
+                Text(
+                    stringResource(
+                        if (mode == CalendarMode.WEEK) R.string.calendar_this_week else R.string.calendar_this_month,
+                    ),
+                )
             }
             IconButton(onClick = {
                 val b = base ?: return@IconButton
                 anchor = if (mode == CalendarMode.WEEK) {
-                    Dates.addDays(weekStart(b), 7)
+                    Dates.addDays(weekStart(b, weekStartsOn.firstDay), 7)
                 } else {
                     shiftMonth(monthFirst(b), 1)
                 }
             }) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next ${mode.label.lowercase()}")
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = stringResource(
+                        R.string.calendar_next,
+                        stringResource(
+                            if (mode == CalendarMode.WEEK) R.string.calendar_weekday_prev else R.string.calendar_weekday_month,
+                        ),
+                    ),
+                )
             }
         }
 
@@ -181,13 +208,14 @@ fun CalendarScreen(
             return@Column
         }
 
+        val openDayLabel = stringResource(R.string.calendar_open_day)
         if (mode == CalendarMode.WEEK) {
             range.cells.forEach { day ->
                 val items = byDate[day].orEmpty()
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(onClickLabel = "Open day") { onSelectDate(day) },
+                        .clickable(onClickLabel = openDayLabel) { onSelectDate(day) },
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
@@ -203,7 +231,7 @@ fun CalendarScreen(
                                     fontWeight = if (day == today) FontWeight.Bold else FontWeight.Medium,
                                     color = if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 )
-                                hijriSubLabel(day, settings)?.let { sub ->
+                                hijriSubLabel(day, settings, locale)?.let { sub ->
                                     Text(
                                         sub,
                                         style = MaterialTheme.typography.bodySmall,
@@ -213,7 +241,7 @@ fun CalendarScreen(
                             }
                             if (day == today) {
                                 Text(
-                                    "Today",
+                                    stringResource(R.string.today_title),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -221,7 +249,7 @@ fun CalendarScreen(
                         }
                         if (items.isEmpty()) {
                             Text(
-                                "Nothing due.",
+                                stringResource(R.string.calendar_nothing_due),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -235,10 +263,10 @@ fun CalendarScreen(
                                     StatusGlyph(
                                         status = occ.status,
                                         size = 14.dp,
-                                        contentDescription = statusLabel(occ.status),
+                                        contentDescription = localizedStatusLabel(occ.status),
                                     )
                                     Text(
-                                        rules[occ.ruleId]?.title ?: "(archived)",
+                                        rules[occ.ruleId]?.title ?: stringResource(R.string.status_archived),
                                         style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -253,7 +281,7 @@ fun CalendarScreen(
                             }
                             if (items.size > MAX_SHOWN) {
                                 Text(
-                                    "+${items.size - MAX_SHOWN} more",
+                                    stringResource(R.string.calendar_more, items.size - MAX_SHOWN),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.primary,
@@ -265,7 +293,7 @@ fun CalendarScreen(
             }
         } else {
             // Month grid
-            val weekdays = weekDays(weekStart("2026-10-05")).map {
+            val weekdays = weekDays(weekStart("2026-10-05", weekStartsOn.firstDay)).map {
                 formatWeekdayShort(it, locale)
             }
             Row(Modifier.fillMaxWidth()) {
@@ -293,16 +321,17 @@ fun CalendarScreen(
                             null
                         }
                         val dayDescription = buildString {
-                            append(if (isToday) "Today, " else "")
-                            append(formatDateMedium(day))
+                            if (isToday) append(context.getString(R.string.today_week_today) + ", ")
+                            append(formatDateMedium(day, locale))
                             if (items.isEmpty()) {
-                                append(", nothing due")
+                                append(", " + context.getString(R.string.today_week_nothing_due))
                             } else {
-                                append(", ${items.size} due: ")
+                                append(", " + context.getString(R.string.today_week_due, items.size) + " ")
                                 append(
                                     items.joinToString("; ") { occ ->
-                                        val title = rules[occ.ruleId]?.title ?: "Archived task"
-                                        "$title ${statusLabel(occ.status)}"
+                                        val title = rules[occ.ruleId]?.title
+                                            ?: context.getString(R.string.status_archived_task)
+                                        "$title ${context.getString(statusRes(occ.status))}"
                                     },
                                 )
                             }
@@ -315,11 +344,11 @@ fun CalendarScreen(
                                 .background(
                                     if (isToday) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                                 )
-                                .clickable(onClickLabel = "Open day") { onSelectDate(day) }
+                                .clickable(onClickLabel = openDayLabel) { onSelectDate(day) }
                                 .clearAndSetSemantics {
                                     role = Role.Button
                                     contentDescription = dayDescription
-                                    onClick(label = "Open day") {
+                                    onClick(label = openDayLabel) {
                                         onSelectDate(day)
                                         true
                                     }
@@ -377,7 +406,7 @@ fun CalendarScreen(
                     ) {
                         StatusGlyph(status, size = 11.dp)
                         Text(
-                            statusLabel(status),
+                            localizedStatusLabel(status),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -385,7 +414,7 @@ fun CalendarScreen(
                 }
             }
             Text(
-                "Shape and colour both mark each day's status. Pending never reads as failure.",
+                stringResource(R.string.calendar_legend_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -393,10 +422,23 @@ fun CalendarScreen(
 
         if (occurrences.orEmpty().isEmpty()) {
             Text(
-                "Nothing due in this ${mode.label.lowercase()}.",
+                stringResource(
+                    R.string.calendar_nothing_in,
+                    stringResource(
+                        if (mode == CalendarMode.WEEK) R.string.calendar_weekday_prev else R.string.calendar_weekday_month,
+                    ),
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
 }
+
+@Composable
+private fun calendarModeLabel(mode: CalendarMode): String = stringResource(
+    when (mode) {
+        CalendarMode.WEEK -> R.string.calendar_week
+        CalendarMode.MONTH -> R.string.calendar_month
+    },
+)

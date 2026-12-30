@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.takalif.R
 import app.takalif.core.CalendarKind
 import app.takalif.core.Dates
 import app.takalif.core.EndMode
@@ -64,6 +66,7 @@ fun ScheduleEditor(
     dtstart: String,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (spec.kind == PresetKind.CUSTOM) {
             AdvancedScheduleEditor(spec, onSpecChange, dtstart)
@@ -83,7 +86,7 @@ fun ScheduleEditor(
                             onSpecChange(spec.copy(kind = kind))
                         }
                     },
-                    label = { Text(kind.label) },
+                    label = { Text(presetLabel(context, kind)) },
                 )
             }
         }
@@ -92,22 +95,22 @@ fun ScheduleEditor(
             PresetKind.DAILY -> IntervalStepper(
                 interval = spec.interval,
                 onChange = { onSpecChange(spec.copy(interval = it)) },
-                unit = "day",
+                unit = context.getString(R.string.sched_unit_day),
             )
             PresetKind.WEEKDAYS -> Text(
-                "Monday to Friday, every week.",
+                context.getString(R.string.sched_weekdays_help),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             PresetKind.WEEKLY -> {
-                Text("Repeat on", style = MaterialTheme.typography.labelLarge)
+                Text(context.getString(R.string.sched_repeat_on), style = MaterialTheme.typography.labelLarge)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     WEEKDAYS_LIST.forEach { day ->
                         ToggleCell(
-                            label = day.label,
+                            label = weekdayLabel(context, day),
                             selected = day in spec.days,
                             onClick = {
                                 val next = if (day in spec.days) spec.days - day else spec.days + day
@@ -120,11 +123,11 @@ fun ScheduleEditor(
                 IntervalStepper(
                     interval = spec.interval,
                     onChange = { onSpecChange(spec.copy(interval = it)) },
-                    unit = "week",
+                    unit = context.getString(R.string.sched_unit_week),
                 )
             }
             PresetKind.MONTHLY -> {
-                Text("Repeat by", style = MaterialTheme.typography.labelLarge)
+                Text(context.getString(R.string.sched_repeat_by), style = MaterialTheme.typography.labelLarge)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -138,22 +141,28 @@ fun ScheduleEditor(
                                     onSpecChange(spec.withMonthlyDayMode(mode, dtstart))
                                 }
                             },
-                            label = { Text(mode.label) },
+                            label = { Text(monthlyModeLabel(context, mode)) },
                         )
                     }
                 }
                 when (spec.monthlyDayMode) {
                     MonthlyDayMode.DAYS -> {
-                        Text("Days of the month", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            context.getString(R.string.sched_days_of_month),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                         MonthDayGrid(spec = spec, onSpecChange = onSpecChange)
                         Text(
-                            "Months without that day skip it — the 31st never moves to the 30th.",
+                            context.getString(R.string.sched_days_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     MonthlyDayMode.NTH_WEEKDAY -> {
-                        Text("Which one", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            context.getString(R.string.sched_which_one),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -163,18 +172,21 @@ fun ScheduleEditor(
                                 FilterChip(
                                     selected = spec.nthOrdinal == ordinal,
                                     onClick = { onSpecChange(spec.copy(nthOrdinal = ordinal)) },
-                                    label = { Text(ordinalLabel(ordinal)) },
+                                    label = { Text(ordinalLabel(context, ordinal)) },
                                 )
                             }
                         }
-                        Text("Weekday", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            context.getString(R.string.sched_weekday),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             WEEKDAYS_LIST.forEach { day ->
                                 ToggleCell(
-                                    label = day.label,
+                                    label = weekdayLabel(context, day),
                                     selected = spec.nthWeekday == day,
                                     onClick = { onSpecChange(spec.copy(nthWeekday = day)) },
                                     modifier = Modifier.weight(1f).height(48.dp),
@@ -182,13 +194,13 @@ fun ScheduleEditor(
                             }
                         }
                         Text(
-                            "For example, the second Tuesday of every selected month.",
+                            context.getString(R.string.sched_nth_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     MonthlyDayMode.LAST_DAY -> Text(
-                        "The last calendar day of every selected month.",
+                        context.getString(R.string.sched_last_help),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -196,7 +208,7 @@ fun ScheduleEditor(
                 IntervalStepper(
                     interval = spec.interval,
                     onChange = { onSpecChange(spec.copy(interval = it)) },
-                    unit = "month",
+                    unit = context.getString(R.string.sched_unit_month),
                 )
                 MonthFilter(
                     spec = spec,
@@ -218,9 +230,50 @@ fun ScheduleEditor(
                 onSpecChange(spec.copy(kind = PresetKind.CUSTOM, custom = buildRRule(spec)))
             },
             contentPadding = PaddingValues(horizontal = 4.dp),
-        ) { Text("Advanced: edit RRULE") }
+        ) { Text(context.getString(R.string.sched_advanced)) }
     }
 }
+
+private fun presetLabel(context: android.content.Context, kind: PresetKind): String = context.getString(
+    when (kind) {
+        PresetKind.DAILY -> R.string.sched_preset_daily
+        PresetKind.WEEKDAYS -> R.string.sched_preset_weekdays
+        PresetKind.WEEKLY -> R.string.sched_preset_weekly
+        PresetKind.MONTHLY -> R.string.sched_preset_monthly
+        PresetKind.CUSTOM -> R.string.sched_preset_custom
+    },
+)
+
+private fun monthlyModeLabel(context: android.content.Context, mode: MonthlyDayMode): String =
+    context.getString(
+    when (mode) {
+        MonthlyDayMode.DAYS -> R.string.sched_day_mode_days
+        MonthlyDayMode.NTH_WEEKDAY -> R.string.sched_day_mode_nth
+        MonthlyDayMode.LAST_DAY -> R.string.sched_day_mode_last
+    },
+)
+
+private fun endModeLabel(context: android.content.Context, mode: EndMode): String =
+    context.getString(
+    when (mode) {
+        EndMode.NEVER -> R.string.sched_end_never
+        EndMode.ON_DATE -> R.string.sched_end_on_date
+        EndMode.AFTER_COUNT -> R.string.sched_end_after
+    },
+)
+
+private fun weekdayLabel(context: android.content.Context, day: WeekdayKey): String =
+    context.getString(
+    when (day) {
+        WeekdayKey.MO -> R.string.weekday_mo
+        WeekdayKey.TU -> R.string.weekday_tu
+        WeekdayKey.WE -> R.string.weekday_we
+        WeekdayKey.TH -> R.string.weekday_th
+        WeekdayKey.FR -> R.string.weekday_fr
+        WeekdayKey.SA -> R.string.weekday_sa
+        WeekdayKey.SU -> R.string.weekday_su
+    },
+)
 
 private fun ScheduleSpec.withMonthlyDayMode(mode: MonthlyDayMode, dtstart: String): ScheduleSpec =
     copy(
@@ -245,12 +298,12 @@ private fun weekdayOf(date: String): WeekdayKey = runCatching {
     }
 }.getOrDefault(WeekdayKey.MO)
 
-private fun ordinalLabel(ordinal: Int): String = when (ordinal) {
-    1 -> "First"
-    2 -> "Second"
-    3 -> "Third"
-    4 -> "Fourth"
-    -1 -> "Last"
+private fun ordinalLabel(context: android.content.Context, ordinal: Int): String = when (ordinal) {
+    1 -> context.getString(R.string.sched_first)
+    2 -> context.getString(R.string.sched_second)
+    3 -> context.getString(R.string.sched_third)
+    4 -> context.getString(R.string.sched_fourth)
+    -1 -> context.getString(R.string.sched_last)
     else -> ordinal.toString()
 }
 
@@ -290,7 +343,8 @@ private fun EndPicker(
     onSpecChange: (ScheduleSpec) -> Unit,
     dtstart: String,
 ) {
-    Text("Ends", style = MaterialTheme.typography.labelLarge)
+    val context = LocalContext.current
+    Text(context.getString(R.string.sched_ends), style = MaterialTheme.typography.labelLarge)
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -320,18 +374,18 @@ private fun EndPicker(
                         )
                     }
                 },
-                label = { Text(mode.label) },
+                label = { Text(endModeLabel(context, mode)) },
             )
         }
     }
     when (spec.endMode) {
         EndMode.NEVER -> Text(
-            "Repeats until you pause or archive it.",
+            context.getString(R.string.sched_until_you_pause),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         EndMode.ON_DATE -> DateField(
-            label = "End date",
+            label = context.getString(R.string.sched_end_date),
             value = spec.endDate,
             onValueChange = { onSpecChange(spec.copy(endDate = it)) },
         )
@@ -351,16 +405,21 @@ private fun CountStepper(
     count: Int,
     onChange: (Int) -> Unit,
 ) {
+    val context = LocalContext.current
+    val decreaseCountLabel = context.getString(R.string.sched_decrease_count)
+    val increaseCountLabel = context.getString(R.string.sched_increase_count)
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text("Stop after", style = MaterialTheme.typography.bodyMedium)
+        Text(context.getString(R.string.sched_stop_after), style = MaterialTheme.typography.bodyMedium)
         IconButton(
             onClick = { onChange(maxOf(1, count - 1)) },
             enabled = count > 1,
-            modifier = Modifier.semantics { contentDescription = "Decrease occurrence count" },
+            modifier = Modifier.semantics {
+                contentDescription = decreaseCountLabel
+            },
         ) {
             Text("−", style = MaterialTheme.typography.titleLarge)
         }
@@ -373,12 +432,16 @@ private fun CountStepper(
         )
         IconButton(
             onClick = { onChange((count + 1).coerceAtMost(999)) },
-            modifier = Modifier.semantics { contentDescription = "Increase occurrence count" },
+            modifier = Modifier.semantics {
+                contentDescription = increaseCountLabel
+            },
         ) {
             Text("+", style = MaterialTheme.typography.titleLarge)
         }
         Text(
-            text = if (count == 1) "time" else "times",
+            text = context.getString(
+                if (count == 1) R.string.sched_time else R.string.sched_times,
+            ),
             style = MaterialTheme.typography.bodyMedium,
         )
     }
@@ -390,18 +453,21 @@ private fun AdvancedScheduleEditor(
     onSpecChange: (ScheduleSpec) -> Unit,
     dtstart: String,
 ) {
+    val context = LocalContext.current
     OutlinedTextField(
         value = spec.custom,
         onValueChange = { onSpecChange(spec.copy(custom = it)) },
-        label = { Text("RRULE") },
+        label = { Text(context.getString(R.string.sched_rrule)) },
         placeholder = { Text("FREQ=WEEKLY;BYDAY=TU;INTERVAL=2") },
         supportingText = {
             Text(
-                if (spec.custom.isBlank() || validateRRule(spec.custom, dtstart)) {
-                    "Raw RFC 5545 recurrence rule."
-                } else {
-                    "This is not a valid or supported RRULE."
-                },
+                context.getString(
+                    if (spec.custom.isBlank() || validateRRule(spec.custom, dtstart)) {
+                        R.string.sched_rrule_help
+                    } else {
+                        R.string.sched_invalid
+                    },
+                ),
             )
         },
         isError = spec.custom.isNotBlank() && !validateRRule(spec.custom, dtstart),
@@ -414,10 +480,10 @@ private fun AdvancedScheduleEditor(
         TextButton(
             onClick = { onSpecChange(parsed) },
             contentPadding = PaddingValues(horizontal = 4.dp),
-        ) { Text("Use simple builder") }
+        ) { Text(context.getString(R.string.sched_use_simple)) }
     } else {
         Text(
-            "This schedule uses options the simple builder does not cover. Keep editing it here, or switch to a simple schedule.",
+            context.getString(R.string.sched_custom_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -431,7 +497,9 @@ private fun MonthFilter(
     onSpecChange: (ScheduleSpec) -> Unit,
     calendar: CalendarKind,
 ) {
-    Text("Months", style = MaterialTheme.typography.labelLarge)
+    val context = LocalContext.current
+    val locale = appLocale()
+    Text(context.getString(R.string.sched_months), style = MaterialTheme.typography.labelLarge)
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -443,11 +511,13 @@ private fun MonthFilter(
                 onClick = { onSpecChange(spec.copy(monthMode = mode)) },
                 label = {
                     Text(
-                        when (mode) {
-                            MonthMode.ALL -> "Every month"
-                            MonthMode.ONLY -> "Only these"
-                            MonthMode.EXCEPT -> "Except these"
-                        },
+                        context.getString(
+                            when (mode) {
+                                MonthMode.ALL -> R.string.sched_every_month
+                                MonthMode.ONLY -> R.string.sched_only_these
+                                MonthMode.EXCEPT -> R.string.sched_except_these
+                            },
+                        ),
                     )
                 },
             )
@@ -455,11 +525,13 @@ private fun MonthFilter(
     }
     if (spec.monthMode != MonthMode.ALL) {
         Text(
-            if (spec.monthMode == MonthMode.ONLY) {
-                "Pick the months to include."
-            } else {
-                "Pick the months to skip — for example December."
-            },
+            context.getString(
+                if (spec.monthMode == MonthMode.ONLY) {
+                    R.string.sched_pick_months_include
+                } else {
+                    R.string.sched_pick_months_skip
+                },
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -479,7 +551,7 @@ private fun MonthFilter(
                         }
                         onSpecChange(spec.copy(selectedMonths = next))
                     },
-                    label = { Text(calendarMonthName(month, calendar)) },
+                    label = { Text(calendarMonthName(month, calendar, locale)) },
                 )
             }
         }
@@ -492,16 +564,19 @@ private fun IntervalStepper(
     onChange: (Int) -> Unit,
     unit: String,
 ) {
+    val context = LocalContext.current
+    val decreaseLabel = context.getString(R.string.sched_decrease_interval)
+    val increaseLabel = context.getString(R.string.sched_increase_interval)
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text("Every", style = MaterialTheme.typography.bodyMedium)
+        Text(context.getString(R.string.sched_every), style = MaterialTheme.typography.bodyMedium)
         IconButton(
             onClick = { onChange(maxOf(1, interval - 1)) },
             enabled = interval > 1,
-            modifier = Modifier.semantics { contentDescription = "Decrease interval" },
+            modifier = Modifier.semantics { contentDescription = decreaseLabel },
         ) {
             Text("−", style = MaterialTheme.typography.titleLarge)
         }
@@ -514,12 +589,12 @@ private fun IntervalStepper(
         )
         IconButton(
             onClick = { onChange((interval + 1).coerceAtMost(99)) },
-            modifier = Modifier.semantics { contentDescription = "Increase interval" },
+            modifier = Modifier.semantics { contentDescription = increaseLabel },
         ) {
             Text("+", style = MaterialTheme.typography.titleLarge)
         }
         Text(
-            text = if (interval == 1) unit else "${unit}s",
+            text = if (interval == 1) unit else "$unit ${interval}",
             style = MaterialTheme.typography.bodyMedium,
         )
     }

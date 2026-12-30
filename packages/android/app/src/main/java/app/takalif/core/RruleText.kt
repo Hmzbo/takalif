@@ -1,5 +1,7 @@
 package app.takalif.core
 
+import java.util.Locale
+
 /**
  * Schedule presets, the structured schedule-builder model and human-readable
  * RRULE descriptions. Pure and tested: a wrong RRULE string silently creates a
@@ -186,43 +188,76 @@ private fun endPart(spec: ScheduleSpec): String = when (spec.endMode) {
 }
 
 /** A user-facing reason the spec cannot be saved yet, or null when complete. */
-fun scheduleIssue(spec: ScheduleSpec, dtstart: LocalDate? = null): String? {
+fun scheduleIssue(
+    spec: ScheduleSpec,
+    dtstart: LocalDate? = null,
+    locale: Locale = Locale.ENGLISH,
+): String? {
+    val ar = locale.language == "ar"
+    fun message(english: String, arabic: String): String = if (ar) arabic else english
     when (spec.kind) {
         PresetKind.DAILY, PresetKind.WEEKDAYS -> Unit
-        PresetKind.WEEKLY -> if (spec.days.isEmpty()) return "Pick at least one weekday."
+        PresetKind.WEEKLY -> if (spec.days.isEmpty()) {
+            return message("Pick at least one weekday.", "اختر يوماً واحداً على الأقل من أيام الأسبوع.")
+        }
         PresetKind.MONTHLY -> when (spec.monthlyDayMode) {
             MonthlyDayMode.DAYS -> when {
-                spec.monthDays.isEmpty() -> return "Pick at least one day of the month."
-                spec.monthDays.any { it !in 1..31 } ->
-                    return "Days of the month must be between 1 and 31."
+                spec.monthDays.isEmpty() -> return message(
+                    "Pick at least one day of the month.",
+                    "اختر يوماً واحداً على الأقل من أيام الشهر.",
+                )
+                spec.monthDays.any { it !in 1..31 } -> return message(
+                    "Days of the month must be between 1 and 31.",
+                    "يجب أن تكون أيام الشهر بين 1 و31.",
+                )
             }
             MonthlyDayMode.NTH_WEEKDAY -> when {
-                spec.nthWeekday == null -> return "Pick a weekday."
-                spec.nthOrdinal !in NTH_ORDINALS -> return "Pick which weekday occurrence."
+                spec.nthWeekday == null -> return message("Pick a weekday.", "اختر يوماً من أيام الأسبوع.")
+                spec.nthOrdinal !in NTH_ORDINALS -> return message(
+                    "Pick which weekday occurrence.",
+                    "اختر ترتيب اليوم في الشهر.",
+                )
             }
             MonthlyDayMode.LAST_DAY -> Unit
         }
-        PresetKind.CUSTOM -> return if (spec.custom.isBlank()) "A schedule is required." else null
+        PresetKind.CUSTOM -> return if (spec.custom.isBlank()) {
+            message("A schedule is required.", "الجدول مطلوب.")
+        } else {
+            null
+        }
     }
     if (spec.kind == PresetKind.MONTHLY) {
         when {
             spec.monthMode == MonthMode.ONLY && spec.selectedMonths.none { it in 1..12 } ->
-                return "Pick at least one month."
+                return message("Pick at least one month.", "اختر شهراً واحداً على الأقل.")
             spec.monthMode == MonthMode.EXCEPT && spec.selectedMonths.none { it in 1..12 } ->
-                return "Pick at least one month to skip."
+                return message(
+                    "Pick at least one month to skip.",
+                    "اختر شهراً واحداً على الأقل لتخطيه.",
+                )
             spec.monthMode == MonthMode.EXCEPT && spec.selectedMonths.count { it in 1..12 } >= 12 ->
-                return "Keep at least one month."
+                return message("Keep at least one month.", "أبقِ شهراً واحداً على الأقل.")
         }
     }
     return when (spec.endMode) {
         EndMode.NEVER -> null
         EndMode.ON_DATE -> when {
-            !Dates.isValidDate(spec.endDate) -> "Pick an end date."
+            !Dates.isValidDate(spec.endDate) -> message("Pick an end date.", "اختر تاريخ الانتهاء.")
             dtstart != null && Dates.isValidDate(dtstart) && spec.endDate < dtstart ->
-                "End date must not be before the start date."
+                message(
+                    "End date must not be before the start date.",
+                    "يجب ألا يسبق تاريخ الانتهاء تاريخ البدء.",
+                )
             else -> null
         }
-        EndMode.AFTER_COUNT -> if (spec.endCount < 1) "Enter how many times it should repeat." else null
+        EndMode.AFTER_COUNT -> if (spec.endCount < 1) {
+            message(
+                "Enter how many times it should repeat.",
+                "أدخل عدد مرات التكرار.",
+            )
+        } else {
+            null
+        }
     }
 }
 
@@ -422,18 +457,32 @@ private fun parseUntilDate(value: String): LocalDate? {
 }
 
 /** One-line human description of an RRULE value, for lists and previews. */
-fun describeRRule(rrule: String, calendar: CalendarKind = CalendarKind.GREGORIAN): String {
+fun describeRRule(
+    rrule: String,
+    calendar: CalendarKind = CalendarKind.GREGORIAN,
+    locale: Locale = Locale.ENGLISH,
+): String {
+    val ar = locale.language == "ar"
     val upper = rrule.uppercase()
     val interval = Regex("INTERVAL=(\\d+)").find(upper)?.groupValues?.get(1)
-    val every = if (interval != null && interval != "1") "Every $interval " else "Every "
+    val n = interval?.toIntOrNull() ?: 1
+    val every = if (ar) {
+        if (n > 1) "كل $n " else "كل "
+    } else {
+        if (interval != null && interval != "1") "Every $interval " else "Every "
+    }
     val byMonth = Regex("BYMONTH=([\\d,]+)").find(upper)?.groupValues?.get(1)
         ?.split(",")
         ?.mapNotNull { it.toIntOrNull() }
-    val monthNote = describeMonthFilter(byMonth, calendar).let { if (it.isEmpty()) "" else " · $it" }
-    val endNote = describeEnd(upper)
-    val suffix = monthNote + endNote
+    val monthNote = describeMonthFilter(byMonth, calendar, locale)
+    val endNote = describeEnd(upper, locale)
+    val suffix = (if (monthNote.isEmpty()) "" else " · $monthNote") + endNote
 
     if (upper.startsWith("FREQ=DAILY")) {
+        if (ar) {
+            val base = if (n <= 1) "كل يوم" else "كل $n أيام"
+            return base + suffix
+        }
         if (interval == null || interval == "1") return "Every day$suffix"
         return "${every}days$suffix"
     }
@@ -442,10 +491,14 @@ fun describeRRule(rrule: String, calendar: CalendarKind = CalendarKind.GREGORIAN
         upper.startsWith("FREQ=WEEKLY") &&
         bydayRaw == "MO,TU,WE,TH,FR" &&
         (interval == null || interval == "1")
-    ) return "Weekdays$suffix"
+    ) return (if (ar) "أيام العمل" else "Weekdays") + suffix
     if (upper.startsWith("FREQ=WEEKLY") && bydayRaw != null) {
-        val labels = bydayRaw.split(",").joinToString(", ") { code ->
-            WEEKDAYS_LIST.firstOrNull { it.code == code }?.label ?: code
+        val labels = bydayRaw.split(",").joinToString(if (ar) "، " else ", ") { code ->
+            weekdayName(code, ar)
+        }
+        if (ar) {
+            val unit = if (n > 1) "أسابيع" else "أسبوع"
+            return "$every$unit · $labels$suffix"
         }
         val unit = if (interval != null && interval != "1") "weeks" else "week"
         return "$every$unit · $labels$suffix"
@@ -455,9 +508,15 @@ fun describeRRule(rrule: String, calendar: CalendarKind = CalendarKind.GREGORIAN
         if (bymonthday != null) {
             val tokens = bymonthday.split(",")
             val days = if (tokens == listOf("-1")) {
-                "last day"
+                if (ar) "آخر يوم" else "last day"
+            } else if (ar) {
+                tokens.joinToString("، ") { it }
             } else {
                 tokens.joinToString(", ") { ordinal(it.toIntOrNull() ?: 0) }
+            }
+            if (ar) {
+                val unit = if (n > 1) "أشهر" else "شهر"
+                return "$every$unit · $days$suffix"
             }
             val unit = if (interval != null && interval != "1") "months" else "month"
             return "$every$unit · $days$suffix"
@@ -474,10 +533,15 @@ fun describeRRule(rrule: String, calendar: CalendarKind = CalendarKind.GREGORIAN
                     else -> null
                 }
                 if (ordinal != null) {
-                    val day = WEEKDAYS_LIST.firstOrNull { it.code == match.groupValues[2] }
-                    val dayName = day?.let { WEEKDAY_FULL_NAMES[it] } ?: match.groupValues[2]
+                    val code = match.groupValues[2]
+                    if (ar) {
+                        val dayName = weekdayName(code, true, full = true)
+                        val unit = if (n > 1) "أشهر" else "شهر"
+                        return "$every$unit · $dayName ${ordinalWord(ordinal, true)}$suffix"
+                    }
+                    val dayName = weekdayName(code, false, full = true)
                     val unit = if (interval != null && interval != "1") "months" else "month"
-                    return "$every$unit · ${ordinalWord(ordinal)} $dayName$suffix"
+                    return "$every$unit · ${ordinalWord(ordinal, false)} $dayName$suffix"
                 }
             }
         }
@@ -485,39 +549,92 @@ fun describeRRule(rrule: String, calendar: CalendarKind = CalendarKind.GREGORIAN
     return rrule
 }
 
-private fun describeEnd(upper: String): String {
+private fun weekdayName(code: String, arabic: Boolean, full: Boolean = false): String {
+    val weekday = WEEKDAYS_LIST.firstOrNull { it.code == code }
+    val english = if (full) {
+        weekday?.let { WEEKDAY_FULL_NAMES[it] } ?: code
+    } else {
+        weekday?.label ?: code
+    }
+    if (!arabic) return english
+    return when (code) {
+        "MO" -> "الاثنين"
+        "TU" -> "الثلاثاء"
+        "WE" -> "الأربعاء"
+        "TH" -> "الخميس"
+        "FR" -> "الجمعة"
+        "SA" -> "السبت"
+        "SU" -> "الأحد"
+        else -> code
+    }
+}
+
+private fun describeEnd(upper: String, locale: Locale): String {
+    val ar = locale.language == "ar"
     val count = Regex("(?:^|;)COUNT=(\\d+)").find(upper)?.groupValues?.get(1)?.toIntOrNull()
     if (count != null) {
+        if (ar) {
+            return when (count) {
+                1 -> " · مرة واحدة"
+                2 -> " · مرتين"
+                else -> " · $count مرات"
+            }
+        }
         return if (count == 1) " · once" else " · $count times"
     }
     val until = Regex("(?:^|;)UNTIL=([0-9TZ]+)").find(upper)?.groupValues?.get(1)
     val date = until?.let { parseUntilDate(it) }
     if (date != null) {
         val parsed = Dates.parseDate(date)
-        val month = calendarMonthName(parsed.monthValue, CalendarKind.GREGORIAN)
-        return " · until ${parsed.dayOfMonth} $month ${parsed.year}"
+        val month = calendarMonthName(parsed.monthValue, CalendarKind.GREGORIAN, locale)
+        return if (ar) {
+            " · حتى ${parsed.dayOfMonth} $month ${parsed.year}"
+        } else {
+            " · until ${parsed.dayOfMonth} $month ${parsed.year}"
+        }
     }
     return ""
 }
 
-private fun ordinalWord(ordinal: Int): String = when (ordinal) {
-    -1 -> "last"
-    1 -> "first"
-    2 -> "second"
-    3 -> "third"
-    4 -> "fourth"
-    5 -> "fifth"
-    else -> if (ordinal < 0) "last" else "${ordinal}th"
+private fun ordinalWord(ordinal: Int, arabic: Boolean = false): String {
+    if (arabic) {
+        return when (ordinal) {
+            -1 -> "الأخير"
+            1 -> "الأول"
+            2 -> "الثاني"
+            3 -> "الثالث"
+            4 -> "الرابع"
+            5 -> "الخامس"
+            else -> if (ordinal < 0) "الأخير" else "$ordinal"
+        }
+    }
+    return when (ordinal) {
+        -1 -> "last"
+        1 -> "first"
+        2 -> "second"
+        3 -> "third"
+        4 -> "fourth"
+        5 -> "fifth"
+        else -> if (ordinal < 0) "last" else "${ordinal}th"
+    }
 }
 
-private fun describeMonthFilter(months: List<Int>?, calendar: CalendarKind): String {
+private fun describeMonthFilter(
+    months: List<Int>?,
+    calendar: CalendarKind,
+    locale: Locale,
+): String {
+    val ar = locale.language == "ar"
     val chosen = months?.filter { it in 1..12 }?.distinct()?.sorted().orEmpty()
     if (chosen.isEmpty() || chosen.size >= 12) return ""
+    val names = { list: List<Int> ->
+        list.joinToString(if (ar) "، " else ", ") { calendarMonthName(it, calendar, locale) }
+    }
     return if (chosen.size <= 6) {
-        "only in ${chosen.joinToString(", ") { calendarMonthName(it, calendar) }}"
+        if (ar) "فقط في ${names(chosen)}" else "only in ${names(chosen)}"
     } else {
         val excluded = (1..12).filter { it !in chosen }
-        "except ${excluded.joinToString(", ") { calendarMonthName(it, calendar) }}"
+        if (ar) "ما عدا ${names(excluded)}" else "except ${names(excluded)}"
     }
 }
 

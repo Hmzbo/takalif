@@ -136,6 +136,13 @@ dependencies {
     implementation "androidx.room:room-ktx:2.8.5"
     ksp "androidx.room:room-compiler:2.8.5"
 
+    // Home-screen widget (Glance). WorkManager is excluded: the app is fully
+    // offline and promises no network/wake-lock permissions; Glance updates
+    // our widget directly without scheduling background work.
+    implementation("androidx.glance:glance-appwidget:1.2.0") {
+        exclude group: "androidx.work"
+    }
+
     // RRULE expansion is implemented in app.takalif.core.Rrule (single seam,
     // zero dependencies) â€” see that file's header for the supported subset.
 

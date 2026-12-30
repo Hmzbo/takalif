@@ -41,21 +41,26 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.takalif.R
 import app.takalif.core.CalendarKind
 import app.takalif.core.Rule
 import app.takalif.notifications.ReminderScheduler
+import app.takalif.widget.TodayWidget
+import androidx.glance.appwidget.updateAll
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 
-enum class Tab(val label: String, val icon: ImageVector) {
-    TODAY("Today", Icons.Default.Check),
-    CALENDAR("Calendar", Icons.Default.DateRange),
-    TASKS("Tasks", Icons.AutoMirrored.Filled.List),
-    STATS("Stats", Icons.Default.Star),
-    SETTINGS("Settings", Icons.Default.Settings),
+enum class Tab(@param:StringRes val labelRes: Int, val icon: ImageVector) {
+    TODAY(R.string.tab_today, Icons.Default.Check),
+    CALENDAR(R.string.tab_calendar, Icons.Default.DateRange),
+    TASKS(R.string.tab_tasks, Icons.AutoMirrored.Filled.List),
+    STATS(R.string.tab_stats, Icons.Default.Star),
+    SETTINGS(R.string.tab_settings, Icons.Default.Settings),
 }
 
 /**
@@ -73,6 +78,10 @@ fun TakalifApp(
     onDateConsumed: () -> Unit = {},
     dynamicColor: Boolean = false,
     onDynamicColorChange: (Boolean) -> Unit = {},
+    weekStartsOn: WeekStart = WeekStart.MONDAY,
+    onWeekStartsOnChange: (WeekStart) -> Unit = {},
+    language: AppLanguage = AppLanguage.SYSTEM,
+    onLanguageChange: (AppLanguage) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current.applicationContext
@@ -151,10 +160,12 @@ fun TakalifApp(
         }
     }
 
-    // Reschedule local reminder alarms on start and after any mutation.
+    // Reschedule local reminder alarms and refresh the home-screen widget on
+    // start and after any mutation.
     LaunchedEffect(state.ready, state.revision) {
         if (state.ready) {
             runCatching { ReminderScheduler.refresh(context, viewModel.repo) }
+            runCatching { TodayWidget().updateAll(context) }
         }
     }
 
@@ -201,7 +212,7 @@ fun TakalifApp(
                                 }
                             },
                             icon = { Icon(item.icon, contentDescription = null) },
-                            label = { Text(item.label) },
+                            label = { Text(stringResource(item.labelRes)) },
                             navigationSuiteType = navigationType,
                             modifier = Modifier.testTag("nav-${item.name.lowercase()}"),
                         )
@@ -220,7 +231,10 @@ fun TakalifApp(
                         pagerState.currentPage == Tab.TODAY.ordinal
                     ) {
                         FloatingActionButton(onClick = openNewTask) {
-                            Icon(Icons.Default.Add, contentDescription = "New task")
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = stringResource(R.string.today_new_task),
+                            )
                         }
                     }
                 },
@@ -244,6 +258,8 @@ fun TakalifApp(
                                         onNewTask = openNewTask,
                                         onCreateFromTemplate = openTemplateTask,
                                         snackbarHostState = snackbarHostState,
+                                        weekStartsOn = weekStartsOn,
+                                        defaultCalendar = state.settings?.defaultCalendar ?: CalendarKind.GREGORIAN,
                                     )
                                     Tab.CALENDAR -> CalendarScreen(
                                         repo = viewModel.repo,
@@ -252,6 +268,7 @@ fun TakalifApp(
                                             todayDate = date
                                             scope.launch { pagerState.animateScrollToPage(Tab.TODAY.ordinal) }
                                         },
+                                        weekStartsOn = weekStartsOn,
                                     )
                                     Tab.TASKS -> TasksScreen(
                                         repo = viewModel.repo,
@@ -259,6 +276,7 @@ fun TakalifApp(
                                         onMutated = onMutated,
                                         onNewTask = openNewTask,
                                         onEditRule = openEditTask,
+                                        defaultCalendar = state.settings?.defaultCalendar ?: CalendarKind.GREGORIAN,
                                     )
                                     Tab.STATS -> StatsScreen(
                                         repo = viewModel.repo,
@@ -276,6 +294,10 @@ fun TakalifApp(
                                         },
                                         dynamicColor = dynamicColor,
                                         onDynamicColorChange = onDynamicColorChange,
+                                        weekStartsOn = weekStartsOn,
+                                        onWeekStartsOnChange = onWeekStartsOnChange,
+                                        language = language,
+                                        onLanguageChange = onLanguageChange,
                                     )
                                 }
                             }
@@ -288,6 +310,7 @@ fun TakalifApp(
                                     refreshToken = revision,
                                     onBack = { detailRuleId = null },
                                     showBackButton = false,
+                                    weekStartsOn = weekStartsOn,
                                 )
                             }
                         }
@@ -318,7 +341,7 @@ fun TakalifApp(
                                         closeForm()
                                         viewModel.onMutated()
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("Task saved.")
+                                            snackbarHostState.showSnackbar(context.getString(R.string.task_saved))
                                         }
                                     },
                                     onCancel = closeForm,
@@ -343,6 +366,7 @@ fun TakalifApp(
                                     ruleId = detailRuleId!!,
                                     refreshToken = revision,
                                     onBack = { detailRuleId = null },
+                                    weekStartsOn = weekStartsOn,
                                 )
                             }
                         }

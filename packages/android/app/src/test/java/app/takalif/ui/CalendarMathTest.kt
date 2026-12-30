@@ -62,6 +62,19 @@ class CalendarMathTest {
         assertTrue(runCatching { monthGrid(2026, 13) }.isFailure)
     }
 
+    @Test fun weekStartRespectsSundayAndSaturdayPreferences() {
+        assertEquals("2026-10-04", weekStart("2026-10-08", java.time.DayOfWeek.SUNDAY))
+        assertEquals("2026-10-03", weekStart("2026-10-08", java.time.DayOfWeek.SATURDAY))
+        val sundayGrid = monthGrid(2026, 10, java.time.DayOfWeek.SUNDAY)
+        assertEquals("2026-09-27", sundayGrid.first())
+        assertEquals("2026-10-31", sundayGrid.last())
+        assertEquals(35, sundayGrid.size)
+        val saturdayGrid = monthGrid(2026, 10, java.time.DayOfWeek.SATURDAY)
+        assertEquals("2026-09-26", saturdayGrid.first())
+        assertEquals("2026-11-06", saturdayGrid.last())
+        assertEquals(42, saturdayGrid.size)
+    }
+
     @Test fun shiftMonthClampsDay() {
         assertEquals("2026-11-15", shiftMonth("2026-10-15", 1))
         assertEquals("2026-09-15", shiftMonth("2026-10-15", -1))

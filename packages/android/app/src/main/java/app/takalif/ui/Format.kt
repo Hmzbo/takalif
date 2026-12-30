@@ -23,9 +23,9 @@ fun formatAdherence(value: Double?): String {
 }
 
 /** `"20 / 30"` with the skipped count beside it, so the denominator is never hidden. */
-fun formatCounts(counts: OccurrenceCounts): String {
+fun formatCounts(counts: OccurrenceCounts, skippedLabel: String = "skipped"): String {
     val base = "${counts.done} / ${counts.done + counts.missed}"
-    return if (counts.skipped > 0) "$base · ${counts.skipped} skipped" else base
+    return if (counts.skipped > 0) "$base · ${counts.skipped} $skippedLabel" else base
 }
 
 /** `"2026-10-04"` → `"Sun 4 Oct"`. [locale] lets calendar headers localize. */
@@ -56,9 +56,10 @@ fun formatTrendLabel(
     unit: TrendUnit,
     rangeTo: String,
     includeYear: Boolean = false,
+    locale: Locale = Locale.ENGLISH,
 ): String {
     val d = Dates.parseDate(bucket)
-    val short = { month: java.time.Month -> month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }
+    val short = { month: java.time.Month -> month.getDisplayName(TextStyle.SHORT, locale) }
     return when (unit) {
         TrendUnit.DAY -> {
             val base = "${d.dayOfMonth} ${short(d.month)}"
@@ -101,19 +102,23 @@ fun backupNeedsNudge(lastBackupMillis: Long?, nowMillis: Long): Boolean {
 }
 
 /** `"2026-10-04"` → `"Sunday, 4 October 2026"` for the Today headline. */
-fun formatDateLong(date: String): String {
+fun formatDateLong(date: String, locale: Locale = Locale.ENGLISH): String {
     val d = Dates.parseDate(date)
-    val dow = d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-    val month = d.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+    val dow = d.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+    val month = d.month.getDisplayName(TextStyle.FULL, locale)
     return "$dow, ${d.dayOfMonth} $month ${d.year}"
 }
 
 /** `"2026-10-04"` → `"4 Oct 2026"` for picker fields and leave ranges. */
-fun formatDateMedium(date: String): String {
+fun formatDateMedium(date: String, locale: Locale = Locale.ENGLISH): String {
     val d = Dates.parseDate(date)
-    val month = d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+    val month = d.month.getDisplayName(TextStyle.SHORT, locale)
     return "${d.dayOfMonth} $month ${d.year}"
 }
+
+/** Full month name for year-in-review labels. */
+fun formatMonthName(month: Int, locale: Locale = Locale.ENGLISH): String =
+    java.time.Month.of(month).getDisplayName(TextStyle.FULL, locale)
 
 /** Add (or subtract) whole days from a civil date. */
 fun shiftDate(date: String, days: Int): String = Dates.addDays(date, days)
@@ -132,17 +137,25 @@ fun formatTimeLabel(value: String, is24Hour: Boolean): String {
 }
 
 /** Render a date in a Hijri calendar, e.g. `21 Rabi' II 1448`. */
-fun formatHijriDate(date: String, calendar: CalendarKind): String? {
+fun formatHijriDate(
+    date: String,
+    calendar: CalendarKind,
+    locale: Locale = Locale.ENGLISH,
+): String? {
     if (calendar == CalendarKind.GREGORIAN) return null
     val h = runCatching { Calendars.toHijri(date, calendar) }.getOrNull() ?: return null
-    val month = calendarMonthName(h.month, calendar)
+    val month = calendarMonthName(h.month, calendar, locale)
     return "${h.day} $month ${h.year}"
 }
 
 /** The Hijri sub-label for a date when the user's display calendar is Hijri. */
-fun hijriSubLabel(date: String, settings: Settings?): String? {
+fun hijriSubLabel(
+    date: String,
+    settings: Settings?,
+    locale: Locale = Locale.ENGLISH,
+): String? {
     val calendar = settings?.defaultCalendar ?: CalendarKind.GREGORIAN
-    return formatHijriDate(date, calendar)
+    return formatHijriDate(date, calendar, locale)
 }
 
 fun calendarLabel(kind: CalendarKind): String = when (kind) {

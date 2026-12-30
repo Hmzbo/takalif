@@ -14,24 +14,32 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.takalif.MainActivity
 import app.takalif.R
+import app.takalif.ui.localizedContext
 
 /**
  * Local notifications for reminders. No server push, no ntfy: the phone shows
- * the reminder itself at the occurrence's reminder time.
+ * the reminder itself at the occurrence's reminder time. Reminders carry Done
+ * and Snooze actions so the user can settle the occurrence without opening the
+ * app.
  */
 object ReminderNotifications {
     const val CHANNEL_ID = "takalif_reminders"
+    const val ACTION_DONE = "app.takalif.action.DONE"
+    const val ACTION_SNOOZE = "app.takalif.action.SNOOZE"
+    const val TEST_OCCURRENCE_ID = "takalif-test-notification"
+    const val SNOOZE_MINUTES = 15
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val localized = localizedContext(context)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        val existing = manager.getNotificationChannel(CHANNEL_ID)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Reminders",
-            NotificationManager.IMPORTANCE_HIGH,
+            localized.getString(R.string.notifications_channel_name),
+            existing?.importance ?: NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "Reminders for recurring tasks"
+            description = localized.getString(R.string.notifications_channel_description)
         }
         manager.createNotificationChannel(channel)
     }
@@ -48,6 +56,15 @@ object ReminderNotifications {
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
+    fun body(context: Context, dueTime: String?): String {
+        val localized = localizedContext(context)
+        return if (dueTime != null) {
+            localized.getString(R.string.notifications_due_today_at, dueTime)
+        } else {
+            localized.getString(R.string.notifications_due_today)
+        }
+    }
+
     /**
      * Post a reminder notification; returns false when notifications are not
      * permitted (the caller then leaves `reminded_at` untouched so a later
@@ -60,9 +77,11 @@ object ReminderNotifications {
         title: String,
         body: String,
         date: String?,
+        dueTime: String? = null,
     ): Boolean {
         if (!enabled(context)) return false
         ensureChannel(context)
+        val localized = localizedContext(context)
 
         val tapIntent = Intent(context, MainActivity::class.java).apply {
             if (date != null) putExtra(MainActivity.EXTRA_DATE, date)
@@ -76,7 +95,7 @@ object ReminderNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(body)
@@ -84,18 +103,56 @@ object ReminderNotifications {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(tap)
-            .build()
 
-        NotificationManagerCompat.from(context).notify(requestCode, notification)
+        if (occurrenceId != TEST_OCCURRENCE_ID) {
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val actionIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+                putExtra(ReminderScheduler.EXTRA_OCCURRENCE_ID, occurrenceId)
+                putExtra(ReminderScheduler.EXTRA_TITLE, title)
+                putExtra(ReminderScheduler.EXTRA_DATE, date)
+                putExtra(ReminderScheduler.EXTRA_DUE_TIME, dueTime)
+            }
+            val done = PendingIntent.getBroadcast(
+                context,
+                requestCode + 1,
+                Intent(actionIntent).setAction(ACTION_DONE),
+                flags,
+            )
+            val snooze = PendingIntent.getBroadcast(
+                context,
+                requestCode + 2,
+                Intent(actionIntent).setAction(ACTION_SNOOZE),
+                flags,
+            )
+            builder
+                .addAction(
+                    R.drawable.ic_notification,
+                    localized.getString(R.string.notifications_action_done),
+                    done,
+                )
+                .addAction(
+                    R.drawable.ic_notification,
+                    localized.getString(R.string.notifications_action_snooze),
+                    snooze,
+                )
+        }
+
+        NotificationManagerCompat.from(context).notify(requestCode, builder.build())
         return true
     }
 
-    fun showTest(context: Context): Boolean =
-        show(
+    fun cancel(context: Context, occurrenceId: String) {
+        NotificationManagerCompat.from(context).cancel(occurrenceId.hashCode())
+    }
+
+    fun showTest(context: Context): Boolean {
+        val localized = localizedContext(context)
+        return show(
             context,
-            occurrenceId = "takalif-test-notification",
-            title = "Takalif",
-            body = "Test notification — reminders are working.",
+            occurrenceId = TEST_OCCURRENCE_ID,
+            title = localized.getString(R.string.app_name),
+            body = localized.getString(R.string.notifications_test_body),
             date = null,
         )
+    }
 }

@@ -37,9 +37,13 @@ was logged, adherence statistics stay correct over time.
 
 ## Features
 
-- **Today** — hero date, seven-day strip, one-tap Done with confirm haptic and
-  Undo snackbar, secondary Missed / Skipped / Excuse actions, locked-day copy,
-  notes, and quick-start templates on first run.
+- **Today** — hero date, seven-day strip (week start follows Settings),
+  natural-language quick add ("Gym Mon Wed Fri", "Rent on the 1st of every
+  month", or Arabic phrases) that maps to the same `ScheduleSpec` as the
+  builder, one-tap Done with confirm haptic and Undo snackbar, secondary
+  Missed / Skipped / Excuse actions, locked-day copy, notes, and quick-start
+  templates on first run. Templates use the default calendar rather than
+  pinning Gregorian.
 - **Calendar** — week and month ledger browser with status glyphs, overflow
   counts on busy days and 48dp-or-larger day cells; localized weekday/month
   headers and tap any day to open it on Today.
@@ -52,14 +56,27 @@ was logged, adherence statistics stay correct over time.
   rows before applying the change.
 - **Stats** — adherence ring and stacked bar with direct Done/Missed/Skipped
   labels, a range-aware trend (daily for weeks, weekly spans for months, monthly
-  for quarters/years), a card/table toggle for task breakdowns, and a per-task
-  detail screen with heatmap, table view and opt-in streak. Streaks are opt-in
-  per task; all figures cover trailing ranges.
+  for quarters/years), a card/table toggle for task breakdowns, a per-task
+  detail screen with heatmap, table view and opt-in streak, and an optional
+  "Year in review" sheet (strongest/toughest month, most consistent task).
+  Streaks are opt-in per task; all figures cover trailing ranges.
 - **Settings** — stored timezone, day rollover, window days and default
-  calendar with validated auto-save and a dirty-changes guard; skip periods
-  ("time away") with a date-range picker; local reminders; backup hierarchy with
-  a last-backup nudge; Appearance (brand palette vs Android 12+ dynamic colour);
-  and About/privacy/licences/reset preferences. Also CSV and VTODO export.
+  calendar with validated auto-save and a dirty-changes guard; week start
+  (Monday/Sunday/Saturday) and app language (system, English, Arabic with RTL);
+  skip periods ("time away") with a date-range picker; local reminders with
+  contextual notification and exact-alarm permission status; backup hierarchy
+  with a last-backup nudge; Appearance (brand palette vs Android 12+ dynamic
+  colour); and About/privacy/licences/reset preferences. Also CSV and VTODO
+  export.
+- **Notifications and widget** — local reminders carry Done and Snooze (15 min)
+  actions that settle the occurrence through the repository or schedule one
+  follow-up alarm; notifications degrade to inexact alarms when exact-alarm
+  access is off. A Glance home-screen widget shows today's tasks and opens the
+  day in the app.
+- **Localization** — user-facing UI strings, notifications, widget text,
+  schedule descriptions, month names and quick-add phrases are translated to
+  Arabic; the layout switches to RTL. Device-local language and week-start
+  preferences are not part of backups.
 - **Adaptive shell** — `NavigationSuiteScaffold` gives a bottom bar on phones
   and a navigation rail on wide screens; at ≥840dp Stats uses a side-by-side
   list-detail layout instead of a full-screen detail overlay. Spring motion,
@@ -107,7 +124,8 @@ packages/android/app/src/main/java/app/takalif/
   core/           Pure domain: dates, timezones, calendars, RRULE, generator,
                   statistics, backup/CSV/VTODO interop, schedule text helpers.
   data/           Room entities, DAOs, schema, migrations and repository.
-  notifications/  Local AlarmManager reminders, receivers and boot rescheduling.
+  notifications/  Local AlarmManager reminders, notification actions, boot rescheduling.
+  widget/         Glance home-screen widget and its pure display model.
   ui/             Jetpack Compose screens, view model and shared pickers.
 ```
 
@@ -127,11 +145,18 @@ packages/android/app/src/main/java/app/takalif/
 - Room schema is version 2 (migration adds per-rule pause state). Exported
   schemas are committed under `packages/android/app/schemas/`. Schema changes
   bump the version and ship an explicit migration — never destructive.
+- The Glance widget dependency excludes WorkManager and the manifest strips
+  WorkManager's network/wake-lock/foreground-service permissions, preserving
+  the no-network promise; widget refreshes run directly on ledger mutations.
+- English and Arabic string catalogs are checked by a parity test (keys and
+  format placeholders); Arabic schedule text and quick-add parsing live in
+  `app.takalif.core` so they stay pure and testable.
 
 ## Privacy and data
 
 - The ledger lives in one local SQLite database. There are no accounts, no
-  server, no analytics, and no `INTERNET` permission. Android Auto Backup and
+  server, no analytics, and no `INTERNET` permission (nor network-state,
+  wake-lock or foreground-service permissions). Android Auto Backup and
   device-to-device transfer are disabled.
 - **JSON backup** exports and restores the complete dataset with validation
   before anything is replaced. **CSV** exports the ledger for spreadsheets.
