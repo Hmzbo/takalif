@@ -24,8 +24,10 @@ import app.takalif.core.RuleVersion
 import app.takalif.core.Settings
 import app.takalif.core.SkipPeriod
 import app.takalif.core.Timezones
+import app.takalif.core.YearReview
 import app.takalif.core.buildBackup
 import app.takalif.core.buildReport
+import app.takalif.core.buildYearReview
 import app.takalif.core.computeStreak
 import app.takalif.core.expandRRule
 import app.takalif.core.generatePlan
@@ -963,6 +965,25 @@ class TakalifRepository(
             today = safeToday(settings, clock()),
             from = from,
             to = to,
+            occurrences = occurrences,
+            rules = rules.map { RuleSummaryRef(it.id, it.title, it.trackStreak) },
+        )
+    }
+
+    /** Optional year-in-review for one civil year, from retained ledger rows. */
+    suspend fun yearReview(year: Int): YearReview {
+        require(year in 1900..2200) { "year out of range" }
+        materialize()
+        val settings = settings()
+        val today = safeToday(settings, clock())
+        val from = "$year-01-01"
+        val to = "$year-12-31"
+        val rules = ruleDao.allIncludingArchived().map { it.toDomain() }
+        val occurrences = occurrenceDao.between(from, to).map { it.toDomain() }
+        return buildYearReview(
+            settings = settings,
+            today = today,
+            year = year,
             occurrences = occurrences,
             rules = rules.map { RuleSummaryRef(it.id, it.title, it.trackStreak) },
         )

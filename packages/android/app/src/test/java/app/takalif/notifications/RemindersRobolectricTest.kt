@@ -142,6 +142,123 @@ class RemindersRobolectricTest {
     }
 
     @Test
+    fun notificationCarriesDoneAndSnoozeActions() {
+        val shown = ReminderNotifications.show(
+            context,
+            occurrenceId = "occ-1",
+            title = "Workout",
+            body = "Due today",
+            date = "2026-09-30",
+        )
+        assertTrue(shown)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notification = Shadows.shadowOf(nm).allNotifications.single()
+        assertEquals(2, notification.actions.size)
+        assertEquals("Done", notification.actions[0].title.toString())
+        assertEquals("Snooze 15m", notification.actions[1].title.toString())
+        val doneIntent = Shadows.shadowOf(notification.actions[0].actionIntent).savedIntent
+        assertEquals(ReminderNotifications.ACTION_DONE, doneIntent.action)
+        assertEquals("occ-1", doneIntent.getStringExtra(ReminderScheduler.EXTRA_OCCURRENCE_ID))
+        val snoozeIntent = Shadows.shadowOf(notification.actions[1].actionIntent).savedIntent
+        assertEquals(ReminderNotifications.ACTION_SNOOZE, snoozeIntent.action)
+    }
+
+    @Test
+    fun doneActionMarksOccurrenceDoneAndDismissesNotification() {
+        val now = Instant.parse("2026-09-30T09:00:00.000Z")
+        val repo = newRepo(now)
+        runBlocking {
+            repo.createRule(
+                CreateRuleInput(
+                    title = "Meditate",
+                    rrule = "FREQ=DAILY",
+                    dtstartDate = "2026-09-30",
+                    reminderTime = "09:00",
+                    createdDate = "2026-09-30",
+                ),
+            )
+        }
+        val occ = runBlocking { repo.occurrencesOn("2026-09-30").single() }
+        ReminderNotifications.show(context, occ.id, "Meditate", "Due today", "2026-09-30")
+        runBlocking {
+            NotificationActions.handle(
+                context = context,
+                action = ReminderNotifications.ACTION_DONE,
+                occurrenceId = occ.id,
+                title = "Meditate",
+                date = "2026-09-30",
+                dueTime = null,
+                repo = repo,
+                now = now,
+            )
+        }
+        assertEquals(OccurrenceStatus.DONE, runBlocking { repo.occurrence(occ.id)!!.status })
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        assertTrue(Shadows.shadowOf(nm).allNotifications.isEmpty())
+    }
+
+    @Test
+    fun doneActionOnClosedDayLeavesSettledStatusLocked() {
+        val now = Instant.parse("2026-10-02T09:00:00.000Z")
+        val repo = newRepo(now)
+        // Occurrence on 2026-09-30 is missed after its day closed at 04:00 on Oct 1.
+        runBlocking {
+            repo.createRule(
+                CreateRuleInput(
+                    title = "Meditate",
+                    rrule = "FREQ=DAILY",
+                    dtstartDate = "2026-09-30",
+                    reminderTime = "09:00",
+                    createdDate = "2026-09-30",
+                ),
+            )
+        }
+        val occ = runBlocking { repo.occurrencesOn("2026-09-30").single() }
+        assertEquals(OccurrenceStatus.MISSED, occ.status)
+        runBlocking {
+            NotificationActions.handle(
+                context = context,
+                action = ReminderNotifications.ACTION_DONE,
+                occurrenceId = occ.id,
+                title = "Meditate",
+                date = "2026-09-30",
+                dueTime = null,
+                repo = repo,
+                now = now,
+            )
+        }
+        assertEquals(OccurrenceStatus.MISSED, runBlocking { repo.occurrence(occ.id)!!.status })
+    }
+
+    @Test
+    fun snoozeActionDismissesNotificationAndSchedulesFollowUp() {
+        val now = Instant.parse("2026-09-30T09:00:00.000Z")
+        val repo = newRepo(now)
+        ReminderNotifications.show(context, "occ-1", "Meditate", "Due today", "2026-09-30", "10:00")
+        runBlocking {
+            NotificationActions.handle(
+                context = context,
+                action = ReminderNotifications.ACTION_SNOOZE,
+                occurrenceId = "occ-1",
+                title = "Meditate",
+                date = "2026-09-30",
+                dueTime = "10:00",
+                repo = repo,
+                now = now,
+            )
+        }
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        assertTrue(Shadows.shadowOf(nm).allNotifications.isEmpty())
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val scheduled = Shadows.shadowOf(alarmManager).scheduledAlarms
+        assertEquals(1, scheduled.size)
+        assertEquals(
+            now.plusSeconds(15 * 60L).toEpochMilli(),
+            scheduled.single().triggerAtTime,
+        )
+    }
+
+    @Test
     fun deniedNotificationPermissionSkipsDeliveryAndLeavesReminderUnmarked() {
         Shadows.shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         assertFalse(ReminderNotifications.enabled(context))

@@ -22,25 +22,32 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.takalif.R
 import app.takalif.core.Dates
 import app.takalif.core.PeriodReport
 import app.takalif.core.RuleBreakdown
+import app.takalif.core.YearReview
 import app.takalif.data.TakalifRepository
+import kotlinx.coroutines.launch
 
 enum class StatsRange(val label: String, val spanDays: Int) {
     WEEK("Week", 6),
@@ -65,6 +72,10 @@ fun StatsScreen(
     var range by rememberSaveable { mutableStateOf(StatsRange.MONTH) }
     var showTable by rememberSaveable { mutableStateOf(false) }
     var report by remember { mutableStateOf<PeriodReport?>(null) }
+    var showYearReview by rememberSaveable { mutableStateOf(false) }
+    var yearReview by remember { mutableStateOf<YearReview?>(null) }
+    val scope = rememberCoroutineScope()
+    val locale = appLocale()
 
     LaunchedEffect(refreshToken) {
         today = repo.today()
@@ -81,7 +92,21 @@ fun StatsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ScreenHeader(title = "Adherence")
+        ScreenHeader(
+            title = stringResource(R.string.screen_stats_title),
+            actions = {
+                val year = today?.take(4)?.toIntOrNull()
+                if (year != null) {
+                    TextButton(onClick = {
+                        showYearReview = true
+                        yearReview = null
+                        scope.launch {
+                            yearReview = runCatching { repo.yearReview(year) }.getOrNull()
+                        }
+                    }) { Text(stringResource(R.string.stats_year_in_review)) }
+                }
+            },
+        )
 
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -92,7 +117,7 @@ fun StatsScreen(
                 FilterChip(
                     selected = range == r,
                     onClick = { range = r },
-                    label = { Text(r.label) },
+                    label = { Text(statsRangeLabel(r)) },
                 )
             }
         }
@@ -112,12 +137,12 @@ fun StatsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "Trend",
+                stringResource(R.string.stats_trend),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                data.trendUnit.label,
+                trendUnitLabel(data.trendUnit),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -126,7 +151,7 @@ fun StatsScreen(
         Card(Modifier.fillMaxWidth()) {
             if (!hasTrend) {
                 Text(
-                    "No elapsed occurrences in this range.",
+                    stringResource(R.string.stats_no_elapsed),
                     modifier = Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -146,19 +171,23 @@ fun StatsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "Tasks",
+                stringResource(R.string.stats_tasks),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
             if (data.perRule.isNotEmpty()) {
                 TextButton(onClick = { showTable = !showTable }) {
-                    Text(if (showTable) "View as cards" else "View as table")
+                    Text(
+                        stringResource(
+                            if (showTable) R.string.stats_view_cards else R.string.stats_view_table,
+                        ),
+                    )
                 }
             }
         }
         if (data.perRule.isEmpty()) {
             Text(
-                "Nothing elapsed in this range yet.",
+                stringResource(R.string.stats_nothing_elapsed),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -170,18 +199,103 @@ fun StatsScreen(
             }
         }
     }
+
+    if (showYearReview) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showYearReview = false },
+            sheetState = sheetState,
+        ) {
+            val review = yearReview
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    stringResource(
+                        R.string.stats_year_review_title,
+                        review?.year?.toString() ?: today?.take(4).orEmpty(),
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (review == null) {
+                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                } else {
+                    AdherenceSummaryCard(review.overall)
+                    review.bestMonth?.let { month ->
+                        Text(
+                            stringResource(
+                                R.string.stats_strongest_month,
+                                formatMonthName(month.month, locale),
+                                formatAdherence(month.adherence),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    review.toughestMonth?.let { month ->
+                        Text(
+                            stringResource(
+                                R.string.stats_toughest_month,
+                                formatMonthName(month.month, locale),
+                                month.counts.missed,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    review.mostConsistentRule?.let { rule ->
+                        Text(
+                            stringResource(
+                                R.string.stats_most_consistent,
+                                rule.title,
+                                formatAdherence(rule.summary.adherence),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
+
+@Composable
+internal fun statsRangeLabel(range: StatsRange): String = stringResource(
+    when (range) {
+        StatsRange.WEEK -> R.string.stats_week
+        StatsRange.MONTH -> R.string.stats_month
+        StatsRange.QUARTER -> R.string.stats_quarter
+        StatsRange.YEAR -> R.string.stats_year
+    },
+)
+
+@Composable
+private fun trendUnitLabel(unit: app.takalif.core.TrendUnit): String = stringResource(
+    when (unit) {
+        app.takalif.core.TrendUnit.DAY -> R.string.stats_trend_daily
+        app.takalif.core.TrendUnit.WEEK -> R.string.stats_trend_weekly
+        app.takalif.core.TrendUnit.MONTH -> R.string.stats_trend_monthly
+    },
+)
 
 @Composable
 private fun RuleStatsCard(
     rule: RuleBreakdown,
     onClick: () -> Unit,
 ) {
+    val openDetailsLabel = stringResource(R.string.stats_open_details)
+    val skippedLabel = stringResource(R.string.status_skipped).lowercase()
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("stat-card-${rule.ruleId}")
-            .clickable(onClickLabel = "Open details", onClick = onClick),
+            .clickable(onClickLabel = openDetailsLabel, onClick = onClick),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -203,14 +317,14 @@ private fun RuleStatsCard(
                 )
             }
             Text(
-                formatCounts(rule.summary.counts),
+                formatCounts(rule.summary.counts, skippedLabel),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             AdherenceStackedBar(rule.summary.counts, barHeight = 8.dp)
             rule.streak?.let { streak ->
                 Text(
-                    "${streak.current}-day streak · best ${streak.best}",
+                    stringResource(R.string.stats_streak, streak.current, streak.best),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -225,21 +339,22 @@ private fun RuleStatsTable(
     onOpenRule: (String) -> Unit,
 ) {
     val dividerColor = MaterialTheme.colorScheme.outlineVariant
+    val openDetailsLabel = stringResource(R.string.stats_open_details)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                TableCell("Task", Modifier.weight(2.4f), header = true)
-                TableCell("Rate", Modifier.weight(1f), header = true, alignEnd = true)
-                TableCell("Done", Modifier.weight(0.9f), header = true, alignEnd = true)
-                TableCell("Missed", Modifier.weight(1f), header = true, alignEnd = true)
-                TableCell("Skipped", Modifier.weight(1f), header = true, alignEnd = true)
+                TableCell(stringResource(R.string.stats_table_task), Modifier.weight(2.4f), header = true)
+                TableCell(stringResource(R.string.stats_table_rate), Modifier.weight(1f), header = true, alignEnd = true)
+                TableCell(stringResource(R.string.stats_table_done), Modifier.weight(0.9f), header = true, alignEnd = true)
+                TableCell(stringResource(R.string.stats_table_missed), Modifier.weight(1f), header = true, alignEnd = true)
+                TableCell(stringResource(R.string.stats_table_skipped), Modifier.weight(1f), header = true, alignEnd = true)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
             rules.forEachIndexed { index, rule ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(onClickLabel = "Open details") { onOpenRule(rule.ruleId) }
+                        .clickable(onClickLabel = openDetailsLabel) { onOpenRule(rule.ruleId) }
                         .padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

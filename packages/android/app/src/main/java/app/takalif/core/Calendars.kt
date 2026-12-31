@@ -54,13 +54,30 @@ val HIJRI_MONTH_NAMES: List<String> = listOf(
     "Ramadan", "Shawwal", "Dhu al-Qa'dah", "Dhu al-Hijjah",
 )
 
+/** Arabic Gregorian month names, indexed by month number 1-12. */
+val GREGORIAN_MONTH_NAMES_AR: List<String> = listOf(
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+)
+
+/** Arabic Hijri month names, indexed by month number 1-12. */
+val HIJRI_MONTH_NAMES_AR: List<String> = listOf(
+    "محرم", "صفر", "ربيع الأول", "ربيع الآخر",
+    "جمادى الأولى", "جمادى الآخرة", "رجب", "شعبان",
+    "رمضان", "شوال", "ذو القعدة", "ذو الحجة",
+)
+
 /** Month name for a 1-based month number in [calendar]'s own year. */
-fun calendarMonthName(month: Int, calendar: CalendarKind): String =
-    if (calendar == CalendarKind.GREGORIAN) {
-        GREGORIAN_MONTH_NAMES.getOrElse(month - 1) { "Month $month" }
+fun calendarMonthName(month: Int, calendar: CalendarKind, locale: java.util.Locale = java.util.Locale.ENGLISH): String {
+    val arabic = locale.language == "ar"
+    return if (calendar == CalendarKind.GREGORIAN) {
+        (if (arabic) GREGORIAN_MONTH_NAMES_AR else GREGORIAN_MONTH_NAMES)
+            .getOrElse(month - 1) { if (arabic) "الشهر $month" else "Month $month" }
     } else {
-        HIJRI_MONTH_NAMES.getOrElse(month - 1) { "Month $month" }
+        (if (arabic) HIJRI_MONTH_NAMES_AR else HIJRI_MONTH_NAMES)
+            .getOrElse(month - 1) { if (arabic) "الشهر $month" else "Month $month" }
     }
+}
 
 data class HijriDate(
     /** Hijri year, e.g. 1448. */

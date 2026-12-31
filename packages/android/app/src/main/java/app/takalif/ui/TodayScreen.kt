@@ -64,7 +64,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -77,6 +79,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.takalif.R
 import app.takalif.core.CalendarKind
 import app.takalif.core.Dates
 import app.takalif.core.Occurrence
@@ -104,6 +107,8 @@ fun TodayScreen(
     onNewTask: () -> Unit,
     onCreateFromTemplate: (QuickTaskTemplate) -> Unit = {},
     snackbarHostState: SnackbarHostState? = null,
+    weekStartsOn: WeekStart = WeekStart.MONDAY,
+    defaultCalendar: CalendarKind = CalendarKind.GREGORIAN,
 ) {
     var snapshot by remember { mutableStateOf<DaySnapshot?>(null) }
     var settings by remember { mutableStateOf<Settings?>(null) }
@@ -114,6 +119,7 @@ fun TodayScreen(
     var busyOccurrenceId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val view = LocalView.current
+    val context = LocalContext.current
     val ownSnackbar = remember { SnackbarHostState() }
     val snackbar = snackbarHostState ?: ownSnackbar
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -126,7 +132,7 @@ fun TodayScreen(
     val anchor = snapshot?.date
     LaunchedEffect(refreshToken, anchor) {
         if (anchor != null) {
-            val from = weekStart(anchor)
+            val from = weekStart(anchor, weekStartsOn.firstDay)
             val to = Dates.addDays(from, 6)
             weekOccurrences = runCatching {
                 repo.occurrences(from, to).groupBy { it.scheduledDate }
@@ -143,16 +149,18 @@ fun TodayScreen(
             if (excuse) {
                 when (val res = repo.excuseOccurrence(occ.id)) {
                     is ExcuseResult.Ok -> ok = true
-                    ExcuseResult.NotFound -> message = "Occurrence not found."
+                    ExcuseResult.NotFound ->
+                        message = context.getString(R.string.today_occurrence_not_found)
                     ExcuseResult.AlreadyDone ->
-                        message = "Occurrence is already done and cannot be excused"
+                        message = context.getString(R.string.today_already_done_excuse)
                 }
             } else {
                 when (val res = repo.changeOccurrenceStatus(occ.id, target)) {
                     is StatusChangeResult.Ok -> ok = true
                     StatusChangeResult.Elapsed ->
-                        message = "This day has already closed; its status is locked."
-                    StatusChangeResult.NotFound -> message = "Occurrence not found."
+                        message = context.getString(R.string.today_day_closed_locked)
+                    StatusChangeResult.NotFound ->
+                        message = context.getString(R.string.today_occurrence_not_found)
                 }
             }
             busyOccurrenceId = null
@@ -161,13 +169,17 @@ fun TodayScreen(
                 onMutated()
                 if (excuse) {
                     snackbar.showSnackbar(
-                        message = "Marked as time away.",
+                        message = context.getString(R.string.today_marked_time_away),
                         duration = SnackbarDuration.Short,
                     )
                 } else {
                     val result = snackbar.showSnackbar(
-                        message = "$title marked ${statusLabel(target).lowercase()}",
-                        actionLabel = "Undo",
+                        message = context.getString(
+                            R.string.today_marked_status,
+                            title,
+                            context.getString(statusRes(target)).lowercase(),
+                        ),
+                        actionLabel = context.getString(R.string.action_undo),
                         duration = SnackbarDuration.Short,
                     )
                     if (result == SnackbarResult.ActionPerformed) {
@@ -177,8 +189,9 @@ fun TodayScreen(
                                 onMutated()
                             }
                             StatusChangeResult.Elapsed ->
-                                message = "This day has already closed, so it cannot be reopened."
-                            StatusChangeResult.NotFound -> message = "Occurrence not found."
+                                message = context.getString(R.string.today_day_closed_reopen)
+                            StatusChangeResult.NotFound ->
+                                message = context.getString(R.string.today_occurrence_not_found)
                         }
                     }
                 }
@@ -196,11 +209,11 @@ fun TodayScreen(
             val ok = when (val res = repo.resetOccurrence(occ.id)) {
                 is StatusChangeResult.Ok -> true
                 StatusChangeResult.Elapsed -> {
-                    message = "This day has already closed, so it cannot be reopened."
+                    message = context.getString(R.string.today_day_closed_reopen)
                     false
                 }
                 StatusChangeResult.NotFound -> {
-                    message = "Occurrence not found."
+                    message = context.getString(R.string.today_occurrence_not_found)
                     false
                 }
             }
@@ -221,7 +234,10 @@ fun TodayScreen(
     val viewing = snap.date
     val isToday = viewing == snap.today
     val dayElapsed = viewing < snap.today
-    val weekDates = weekDays(weekStart(viewing))
+    val locale = appLocale()
+    val weekDates = weekDays(weekStart(viewing, weekStartsOn.firstDay))
+    val archivedLabel = stringResource(R.string.status_archived)
+    val taskFallback = stringResource(R.string.today_task_fallback)
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -235,13 +251,13 @@ fun TodayScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (isToday) "Today" else formatDayLabel(viewing),
+                        text = if (isToday) stringResource(R.string.today_title) else formatDayLabel(viewing, locale),
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                     )
                     val sub = listOfNotNull(
-                        formatDateLong(viewing),
-                        hijriSubLabel(viewing, settings),
+                        formatDateLong(viewing, locale),
+                        hijriSubLabel(viewing, settings, locale),
                     ).distinct()
                     Text(
                         text = sub.joinToString(" · "),
@@ -250,15 +266,21 @@ fun TodayScreen(
                     )
                 }
                 IconButton(onClick = { onDateChange(Dates.addDays(viewing, -1)) }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous day")
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = stringResource(R.string.today_previous_day),
+                    )
                 }
                 IconButton(onClick = { onDateChange(Dates.addDays(viewing, 1)) }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next day")
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = stringResource(R.string.today_next_day),
+                    )
                 }
             }
             if (!isToday) {
                 TextButton(onClick = { onDateChange(null) }, contentPadding = PaddingValues(0.dp)) {
-                    Text("Back to today (${formatDayLabel(snap.today)})")
+                    Text(stringResource(R.string.today_back_to_today, formatDayLabel(snap.today, locale)))
                 }
             }
 
@@ -269,6 +291,19 @@ fun TodayScreen(
                 today = snap.today,
                 occurrences = weekOccurrences,
                 onSelect = { day -> onDateChange(if (day == snap.today) null else day) },
+            )
+
+            // ---- Natural-language quick add --------------------------------
+            val quickAddCreated = stringResource(R.string.quick_add_created)
+            QuickAddField(
+                repo = repo,
+                today = snap.today,
+                defaultCalendar = defaultCalendar,
+                onCreated = {
+                    view.performConfirmHaptic()
+                    onMutated()
+                    scope.launch { snackbar.showSnackbar(quickAddCreated) }
+                },
             )
 
             // ---- Day summary -----------------------------------------------
@@ -289,9 +324,9 @@ fun TodayScreen(
                 ) {
                     Text(
                         text = if (snap.failedRules.size == 1) {
-                            "A task could not be expanded, so it is generating nothing. Check the tasks list."
+                            stringResource(R.string.today_failed_one)
                         } else {
-                            "${snap.failedRules.size} tasks could not be expanded, so they are generating nothing. Check the tasks list."
+                            stringResource(R.string.today_failed_many, snap.failedRules.size)
                         },
                         modifier = Modifier.padding(16.dp),
                         style = MaterialTheme.typography.bodyMedium,
@@ -317,7 +352,9 @@ fun TodayScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
-                        TextButton(onClick = { message = null }) { Text("OK") }
+                        TextButton(onClick = { message = null }) {
+                            Text(stringResource(R.string.action_ok))
+                        }
                     }
                 }
             }
@@ -337,17 +374,17 @@ fun TodayScreen(
                 val rule = snap.rules[occ.ruleId]
                 OccurrenceCard(
                     occ = occ,
-                    title = rule?.title ?: "(archived)",
+                    title = rule?.title ?: archivedLabel,
                     category = rule?.category,
                     calendar = rule?.calendar ?: CalendarKind.GREGORIAN,
                     dayElapsed = dayElapsed,
                     busy = busyOccurrenceId == occ.id,
-                    onDone = { changeStatus(occ, rule?.title ?: "Task", OccurrenceStatus.DONE, excuse = false) },
+                    onDone = { changeStatus(occ, rule?.title ?: taskFallback, OccurrenceStatus.DONE, excuse = false) },
                     onStatus = { target ->
-                        changeStatus(occ, rule?.title ?: "Task", target, excuse = false)
+                        changeStatus(occ, rule?.title ?: taskFallback, target, excuse = false)
                     },
                     onExcuse = {
-                        changeStatus(occ, rule?.title ?: "Task", OccurrenceStatus.SKIPPED, excuse = true)
+                        changeStatus(occ, rule?.title ?: taskFallback, OccurrenceStatus.SKIPPED, excuse = true)
                     },
                     onUndo = { undoOccurrence(occ) },
                     onEditNote = { noteTargetId = occ.id },
@@ -381,14 +418,17 @@ fun TodayScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    "You were away",
+                    stringResource(R.string.today_recovery_title),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "${prompt.count} unlogged occurrence${if (prompt.count == 1) "" else "s"} " +
-                        "from ${formatDayLabel(prompt.from)} to ${formatDayLabel(prompt.to)} " +
-                        "were recorded as missed. If you were away, excuse them as time away.",
+                    stringResource(
+                        R.string.today_recovery_body,
+                        prompt.count,
+                        formatDayLabel(prompt.from, locale),
+                        formatDayLabel(prompt.to, locale),
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -403,20 +443,20 @@ fun TodayScreen(
                                 dismissedPromptKey = promptKey
                                 onMutated()
                                 snackbar.showSnackbar(
-                                    "Excused as time away.",
+                                    context.getString(R.string.today_excused_time_away),
                                     duration = SnackbarDuration.Short,
                                 )
                             } else {
-                                message = failure.message ?: "Could not excuse those days"
+                                message = failure.message ?: context.getString(R.string.today_could_not_excuse)
                             }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("We were away — excuse all") }
+                ) { Text(stringResource(R.string.today_excuse_all)) }
                 TextButton(
                     onClick = { dismissedPromptKey = promptKey },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Keep them as missed") }
+                ) { Text(stringResource(R.string.today_keep_missed)) }
             }
         }
     }
@@ -427,12 +467,12 @@ fun TodayScreen(
         var draft by rememberSaveable(target.id) { mutableStateOf(target.note ?: "") }
         AlertDialog(
             onDismissRequest = { noteTargetId = null },
-            title = { Text("Note") },
+            title = { Text(stringResource(R.string.today_note)) },
             text = {
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    placeholder = { Text("Add a line of context…") },
+                    placeholder = { Text(stringResource(R.string.today_note_placeholder)) },
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -446,10 +486,12 @@ fun TodayScreen(
                         noteTargetId = null
                         onMutated()
                     }
-                }) { Text("Save") }
+                }) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { noteTargetId = null }) { Text("Cancel") }
+                TextButton(onClick = { noteTargetId = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             },
         )
     }
@@ -463,6 +505,8 @@ private fun WeekStrip(
     occurrences: Map<String, List<Occurrence>>,
     onSelect: (String) -> Unit,
 ) {
+    val context = LocalContext.current
+    val locale = appLocale()
     Row(
         modifier = Modifier.fillMaxWidth().selectableGroup(),
     ) {
@@ -470,16 +514,20 @@ private fun WeekStrip(
             val selected = day == viewing
             val isToday = day == today
             val items = occurrences[day].orEmpty()
-            val weekday = formatDayLabel(day).substringBefore(" ")
+            val weekday = formatDayLabel(day, locale).substringBefore(" ")
             val dayNumber = day.takeLast(2).trimStart('0')
             val description = buildString {
-                append(if (isToday) "Today, " else "")
-                append(formatDateMedium(day))
+                if (isToday) append(context.getString(R.string.today_week_today) + ", ")
+                append(formatDateMedium(day, locale))
                 if (items.isEmpty()) {
-                    append(", nothing due")
+                    append(", " + context.getString(R.string.today_week_nothing_due))
                 } else {
-                    append(", ${items.size} due: ")
-                    append(items.joinToString(", ") { statusLabel(it.status) })
+                    append(", " + context.getString(R.string.today_week_due, items.size) + " ")
+                    append(
+                        items.joinToString(", ") { occ ->
+                            context.getString(statusRes(occ.status))
+                        },
+                    )
                 }
             }
             val selectedContent = MaterialTheme.colorScheme.onPrimary
@@ -498,7 +546,7 @@ private fun WeekStrip(
                         role = Role.Tab
                         this.selected = selected
                         contentDescription = description
-                        onClick(label = "Show day") {
+                        onClick(label = context.getString(R.string.today_show_day)) {
                             onSelect(day)
                             true
                         }
@@ -558,10 +606,10 @@ private fun DaySummary(occurrences: List<Occurrence>) {
     val skipped = counts[OccurrenceStatus.SKIPPED] ?: 0
     val pending = counts[OccurrenceStatus.PENDING] ?: 0
     val parts = buildList {
-        add("$done done")
-        if (missed > 0) add("$missed missed")
-        if (skipped > 0) add("$skipped skipped")
-        if (pending > 0) add("$pending pending")
+        add(stringResource(R.string.today_day_summary_done, done))
+        if (missed > 0) add(stringResource(R.string.today_day_summary_missed, missed))
+        if (skipped > 0) add(stringResource(R.string.today_day_summary_skipped, skipped))
+        if (pending > 0) add(stringResource(R.string.today_day_summary_pending, pending))
     }
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -595,8 +643,10 @@ private fun LockedDayBanner(rollover: String?) {
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
             )
             Text(
-                "This day closed at ${rollover ?: "its rollover time"}. Settled rows are locked; " +
-                    "excusing a missed day is the only change.",
+                stringResource(
+                    R.string.today_locked_banner,
+                    rollover ?: stringResource(R.string.today_rollover_fallback),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
@@ -632,15 +682,15 @@ private fun TodayEmptyState(
             }
         }
         Text(
-            if (isToday) "Nothing due today." else "Nothing due on this day.",
+            if (isToday) stringResource(R.string.today_nothing_due) else stringResource(R.string.today_nothing_due_other_day),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
             if (firstRun) {
-                "Your ledger starts here. Create a recurring task and it will track every expected day from now on."
+                stringResource(R.string.today_first_run_body)
             } else {
-                "Enjoy it, or add a recurring task."
+                stringResource(R.string.today_empty_body)
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -649,12 +699,12 @@ private fun TodayEmptyState(
         Button(onClick = onNewTask) {
             Icon(Icons.Default.Add, contentDescription = null)
             Spacer(Modifier.width(6.dp))
-            Text("New task")
+            Text(stringResource(R.string.today_new_task))
         }
         if (firstRun) {
             Spacer(Modifier.height(4.dp))
             Text(
-                "Start with a template",
+                stringResource(R.string.today_start_template),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -664,9 +714,11 @@ private fun TodayEmptyState(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 QUICK_TASK_TEMPLATES.forEach { template ->
+                    val title = stringResource(template.titleRes)
+                    val subtitle = stringResource(template.subtitleRes)
                     SuggestionChip(
                         onClick = { onCreateFromTemplate(template) },
-                        label = { Text("${template.title} · ${template.subtitle}") },
+                        label = { Text("$title · $subtitle") },
                     )
                 }
             }
@@ -762,7 +814,11 @@ private fun OccurrenceCard(
                 CompletionButton(
                     checked = isDone,
                     enabled = !dayElapsed && !isDone && !busy,
-                    contentDescription = if (isDone) "$title done" else "Mark $title done",
+                    contentDescription = if (isDone) {
+                        stringResource(R.string.today_done_content, title)
+                    } else {
+                        stringResource(R.string.today_mark_done, title)
+                    },
                     onClick = onDone,
                 )
                 Column(
@@ -777,8 +833,8 @@ private fun OccurrenceCard(
                     )
                     val meta = listOfNotNull(
                         category?.takeIf { it.isNotBlank() },
-                        occ.dueTime?.let { "due $it" },
-                        if (calendar != CalendarKind.GREGORIAN) calendarLabel(calendar) else null,
+                        occ.dueTime?.let { stringResource(R.string.due_at, it) },
+                        if (calendar != CalendarKind.GREGORIAN) localizedCalendarLabel(calendar) else null,
                     )
                     if (meta.isNotEmpty()) {
                         Text(
@@ -806,7 +862,7 @@ private fun OccurrenceCard(
                     if (occ.status == OccurrenceStatus.MISSED) {
                         StatusChip(
                             status = OccurrenceStatus.SKIPPED,
-                            label = "Excuse",
+                            label = stringResource(R.string.status_excuse),
                             selected = false,
                             enabled = !busy,
                             onClick = onExcuse,
@@ -817,6 +873,7 @@ private fun OccurrenceCard(
                         val isCurrent = occ.status == target
                         StatusChip(
                             status = target,
+                            label = localizedStatusLabel(target),
                             selected = isCurrent,
                             enabled = !isCurrent && !busy,
                             onClick = { onStatus(target) },
@@ -831,11 +888,17 @@ private fun OccurrenceCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = onEditNote, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                    Text(if (occ.note.isNullOrBlank()) "Add note" else "Edit note")
+                    Text(
+                        if (occ.note.isNullOrBlank()) {
+                            stringResource(R.string.today_add_note)
+                        } else {
+                            stringResource(R.string.today_edit_note)
+                        },
+                    )
                 }
                 if (!dayElapsed && occ.status != OccurrenceStatus.PENDING && !busy) {
                     TextButton(onClick = onUndo, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text("Undo")
+                        Text(stringResource(R.string.action_undo))
                     }
                 }
             }

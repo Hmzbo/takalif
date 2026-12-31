@@ -42,16 +42,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.takalif.R
 import app.takalif.core.CalendarKind
 import app.takalif.core.Settings
 import app.takalif.core.SkipPeriod
 import app.takalif.core.Timezones
 import app.takalif.data.TakalifRepository
 import app.takalif.notifications.ReminderNotifications
+import app.takalif.notifications.ReminderScheduler
 import java.time.ZoneId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,6 +77,10 @@ fun SettingsScreen(
     onLeave: () -> Unit = {},
     dynamicColor: Boolean = false,
     onDynamicColorChange: (Boolean) -> Unit = {},
+    weekStartsOn: WeekStart = WeekStart.MONDAY,
+    onWeekStartsOnChange: (WeekStart) -> Unit = {},
+    language: AppLanguage = AppLanguage.SYSTEM,
+    onLanguageChange: (AppLanguage) -> Unit = {},
 ) {
     var saved by remember { mutableStateOf(initialSettings) }
     var periods by remember { mutableStateOf(initialSkipPeriods ?: emptyList()) }
@@ -105,11 +115,29 @@ fun SettingsScreen(
     var confirmDelete by remember { mutableStateOf<SkipPeriod?>(null) }
 
     val context = LocalContext.current
+    val locale = appLocale()
     var notificationsEnabled by remember { mutableStateOf(ReminderNotifications.enabled(context)) }
+    var exactAlarmsAllowed by remember {
+        mutableStateOf(ReminderScheduler.canScheduleExactAlarms(context))
+    }
     var notifyMessage by remember { mutableStateOf<String?>(null) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { notificationsEnabled = ReminderNotifications.enabled(context) }
+    ) {
+        notificationsEnabled = ReminderNotifications.enabled(context)
+        exactAlarmsAllowed = ReminderScheduler.canScheduleExactAlarms(context)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsEnabled = ReminderNotifications.enabled(context)
+                exactAlarmsAllowed = ReminderScheduler.canScheduleExactAlarms(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     fun syncDrafts(s: Settings) {
         timezone = s.timezone
@@ -144,7 +172,11 @@ fun SettingsScreen(
     val loaded = saved
     if (loaded == null) {
         Column(Modifier.padding(16.dp)) {
-            Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(
+                stringResource(R.string.screen_settings_title),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
         }
         return
     }
@@ -162,11 +194,13 @@ fun SettingsScreen(
         lookback != loaded.lookbackDays.toString() ||
         lookahead != loaded.lookaheadDays.toString()
     val draftProblem = when {
-        timezone.isBlank() -> "Timezone is required."
-        runCatching { ZoneId.of(timezone.trim()) }.isFailure -> "Unknown timezone."
-        !Timezones.isValidTime(dayRollover.trim()) -> "Day rollover must be HH:MM."
-        lookback.toIntOrNull() == null -> "History days must be a number."
-        lookahead.toIntOrNull() == null -> "Planned-ahead days must be a number."
+        timezone.isBlank() -> context.getString(R.string.settings_timezone_required)
+        runCatching { ZoneId.of(timezone.trim()) }.isFailure ->
+            context.getString(R.string.settings_timezone_unknown)
+        !Timezones.isValidTime(dayRollover.trim()) ->
+            context.getString(R.string.settings_rollover_invalid)
+        lookback.toIntOrNull() == null -> context.getString(R.string.settings_history_number)
+        lookahead.toIntOrNull() == null -> context.getString(R.string.settings_lookahead_number)
         else -> null
     }
 
@@ -175,10 +209,10 @@ fun SettingsScreen(
         delay(350)
         saving = true
         error = null
-        autoSaveMessage = "Saving…"
+        autoSaveMessage = context.getString(R.string.settings_saving)
         try {
             val updated = repo.updateSettings(draft)
-            autoSaveMessage = "Saved."
+            autoSaveMessage = context.getString(R.string.settings_saved)
             saved = updated
             // Reflect clamping/normalisation without overwriting a newer edit.
             if (timezone.trim() == updated.timezone) timezone = updated.timezone
@@ -188,7 +222,7 @@ fun SettingsScreen(
             if (lookahead.toIntOrNull() == draft.lookaheadDays) lookahead = updated.lookaheadDays.toString()
             onMutated()
         } catch (e: Exception) {
-            error = e.message ?: "Could not save settings"
+            error = e.message ?: context.getString(R.string.settings_could_not_save)
             autoSaveMessage = null
         } finally {
             saving = false
@@ -197,6 +231,14 @@ fun SettingsScreen(
 
     BackHandler(enabled = dirty) {
         showDiscardDialog = true
+    }
+
+    // Permission/exact-alarm changes may unblock catch-up reminders or allow
+    // exact scheduling; refresh once the user returns from system settings.
+    LaunchedEffect(notificationsEnabled, exactAlarmsAllowed) {
+        if (notificationsEnabled) {
+            runCatching { ReminderScheduler.refresh(context, repo) }
+        }
     }
 
     val versionName = remember(context) {
@@ -211,26 +253,29 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "header") {
-            ScreenHeader(title = "Settings")
+            ScreenHeader(title = stringResource(R.string.screen_settings_title))
         }
 
         item(key = "general") {
-            SettingsSection("General") {
+            SettingsSection(stringResource(R.string.settings_general)) {
                 TimezoneField(
                     value = timezone,
                     onValueChange = { timezone = it },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 TimeField(
-                    label = "Day rollover",
+                    label = stringResource(R.string.settings_day_rollover),
                     value = dayRollover,
                     onValueChange = { dayRollover = it },
-                    supportingText = "A day labelled D stays open until this time on D+1. Without it, everything done after dinner counts as missed.",
+                    supportingText = stringResource(R.string.settings_day_rollover_help),
                     clearable = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                Text("Default calendar", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(R.string.settings_default_calendar),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -240,12 +285,12 @@ fun SettingsScreen(
                         FilterChip(
                             selected = defaultCalendar == kind,
                             onClick = { defaultCalendar = kind },
-                            label = { Text(calendarLabel(kind)) },
+                            label = { Text(localizedCalendarLabel(kind)) },
                         )
                     }
                 }
                 Text(
-                    "Display preference and the default for new tasks. Tasks may each use any calendar.",
+                    stringResource(R.string.settings_default_calendar_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -254,7 +299,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = lookback,
                         onValueChange = { lookback = it.filter(Char::isDigit) },
-                        label = { Text("History kept (days)") },
+                        label = { Text(stringResource(R.string.settings_history_days)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
@@ -262,7 +307,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = lookahead,
                         onValueChange = { lookahead = it.filter(Char::isDigit) },
-                        label = { Text("Planned ahead (days)") },
+                        label = { Text(stringResource(R.string.settings_planned_ahead)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
@@ -286,7 +331,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     else -> Text(
-                        "Changes save automatically.",
+                        stringResource(R.string.settings_auto_save),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -295,7 +340,7 @@ fun SettingsScreen(
         }
 
         item(key = "appearance") {
-            SettingsSection("Appearance") {
+            SettingsSection(stringResource(R.string.settings_appearance)) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -304,21 +349,84 @@ fun SettingsScreen(
                     FilterChip(
                         selected = !dynamicColor,
                         onClick = { onDynamicColorChange(false) },
-                        label = { Text("Brand palette") },
+                        label = { Text(stringResource(R.string.settings_brand_palette)) },
                     )
                     FilterChip(
                         selected = dynamicColor,
                         onClick = { onDynamicColorChange(true) },
                         enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-                        label = { Text("Dynamic colour") },
+                        label = { Text(stringResource(R.string.settings_dynamic_colour)) },
                     )
                 }
                 Text(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        "Brand keeps the Quiet Ledger green and ochre. Dynamic colour follows your wallpaper on Android 12+."
-                    } else {
-                        "Brand keeps the Quiet Ledger green and ochre. Dynamic colour needs Android 12 or newer."
-                    },
+                    stringResource(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            R.string.settings_brand_help_new
+                        } else {
+                            R.string.settings_brand_help_old
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Text(
+                    stringResource(R.string.settings_week_starts),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    WeekStart.entries.forEach { start ->
+                        FilterChip(
+                            selected = weekStartsOn == start,
+                            onClick = { onWeekStartsOnChange(start) },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        when (start) {
+                                            WeekStart.MONDAY -> R.string.settings_week_monday
+                                            WeekStart.SUNDAY -> R.string.settings_week_sunday
+                                            WeekStart.SATURDAY -> R.string.settings_week_saturday
+                                        },
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
+
+                Text(
+                    stringResource(R.string.settings_language),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    AppLanguage.entries.forEach { option ->
+                        FilterChip(
+                            selected = language == option,
+                            onClick = { onLanguageChange(option) },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        when (option) {
+                                            AppLanguage.SYSTEM -> R.string.settings_language_system
+                                            AppLanguage.ENGLISH -> R.string.settings_language_english
+                                            AppLanguage.ARABIC -> R.string.settings_language_arabic
+                                        },
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
+                Text(
+                    stringResource(R.string.settings_language_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -326,19 +434,20 @@ fun SettingsScreen(
         }
 
         item(key = "reminders") {
-            SettingsSection("Reminders") {
+            SettingsSection(stringResource(R.string.settings_reminders)) {
                 Text(
-                    "Reminders are local to this device — no server, no account. When a task has a " +
-                        "reminder time, Android notifies you on days it is due.",
+                    stringResource(R.string.settings_reminders_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    if (notificationsEnabled) {
-                        "Notifications are enabled."
-                    } else {
-                        "Notifications are off — reminders cannot be shown until you allow them."
-                    },
+                    stringResource(
+                        if (notificationsEnabled) {
+                            R.string.settings_notifications_enabled
+                        } else {
+                            R.string.settings_notifications_off
+                        },
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (notificationsEnabled) {
                         MaterialTheme.colorScheme.primary
@@ -361,17 +470,17 @@ fun SettingsScreen(
                                     .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
                                 runCatching { context.startActivity(intent) }
                             }
-                        }) { Text("Enable notifications") }
+                        }) { Text(stringResource(R.string.settings_enable_notifications)) }
                     }
                     OutlinedButton(onClick = {
                         val shown = ReminderNotifications.showTest(context)
                         notificationsEnabled = ReminderNotifications.enabled(context)
                         notifyMessage = if (shown) {
-                            "Test notification sent."
+                            context.getString(R.string.settings_test_sent)
                         } else {
-                            "Allow notifications first."
+                            context.getString(R.string.settings_allow_notifications_first)
                         }
-                    }) { Text("Send test") }
+                    }) { Text(stringResource(R.string.settings_send_test)) }
                 }
                 notifyMessage?.let { text ->
                     Text(
@@ -380,15 +489,37 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (notificationsEnabled) {
+                    Text(
+                        stringResource(
+                            if (exactAlarmsAllowed) {
+                                R.string.settings_exact_ok
+                            } else {
+                                R.string.settings_exact_off
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (exactAlarmsAllowed) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                    )
+                    if (!exactAlarmsAllowed) {
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                context.startActivity(ReminderScheduler.exactAlarmSettingsIntent(context))
+                            }
+                        }) { Text(stringResource(R.string.settings_allow_exact)) }
+                    }
+                }
             }
         }
 
         item(key = "time-away") {
-            SettingsSection("Time away") {
+            SettingsSection(stringResource(R.string.settings_time_away)) {
                 Text(
-                    "Mark a date range as away — a holiday, illness, anything that should not count " +
-                        "against adherence. Days in the range leave the denominator; completing one " +
-                        "anyway still counts as a success.",
+                    stringResource(R.string.settings_time_away_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -401,7 +532,7 @@ fun SettingsScreen(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "${formatDateMedium(period.startDate)} → ${formatDateMedium(period.endDate)}",
+                                    "${formatDateMedium(period.startDate, locale)} – ${formatDateMedium(period.endDate, locale)}",
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 if (!period.reason.isNullOrBlank()) {
@@ -415,27 +546,27 @@ fun SettingsScreen(
                             TextButton(
                                 onClick = { confirmDelete = period },
                                 contentPadding = PaddingValues(horizontal = 8.dp),
-                            ) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                            ) { Text(stringResource(R.string.action_remove), color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
 
                 DateRangeField(
-                    label = "Time away dates",
+                    label = stringResource(R.string.settings_time_away_dates),
                     start = skStart,
                     end = skEnd,
                     onRangeChange = { start, end ->
                         skStart = start
                         skEnd = end
                     },
-                    supportingText = "Pick a start and end date. The range is inclusive.",
+                    supportingText = stringResource(R.string.settings_time_away_dates_help),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = skReason,
                     onValueChange = { skReason = it },
-                    label = { Text("Reason (optional)") },
-                    placeholder = { Text("Summer holiday") },
+                    label = { Text(stringResource(R.string.settings_reason_optional)) },
+                    placeholder = { Text(stringResource(R.string.settings_summer_holiday)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -448,7 +579,7 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = {
                         if (skStart.isBlank()) {
-                            skipError = "Pick a start date."
+                            skipError = context.getString(R.string.settings_pick_start_date)
                             return@OutlinedButton
                         }
                         skipBusy = true
@@ -464,11 +595,11 @@ fun SettingsScreen(
                                 skStart = ""
                                 skEnd = ""
                                 skReason = ""
-                                skipMessage = "Added. Days in this range leave your adherence figures."
+                                skipMessage = context.getString(R.string.settings_added_time_away)
                                 periods = repo.skipPeriods()
                                 onMutated()
                             } catch (e: Exception) {
-                                skipError = e.message ?: "Could not add the range"
+                                skipError = e.message ?: context.getString(R.string.settings_could_not_add_range)
                             } finally {
                                 skipBusy = false
                             }
@@ -476,7 +607,13 @@ fun SettingsScreen(
                     },
                     enabled = !skipBusy,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (skipBusy) "Adding…" else "Add time away") }
+                ) {
+                    Text(
+                        stringResource(
+                            if (skipBusy) R.string.settings_adding else R.string.settings_add_time_away,
+                        ),
+                    )
+                }
             }
         }
 
@@ -492,20 +629,19 @@ fun SettingsScreen(
         }
 
         item(key = "about") {
-            SettingsSection("About") {
+            SettingsSection(stringResource(R.string.settings_about)) {
                 Text(
-                    "Takalif $versionName",
+                    stringResource(R.string.settings_version, versionName),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "Fully offline. No account, no network permission — your ledger lives only on this device.",
+                    stringResource(R.string.settings_about_offline),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "Privacy: nothing leaves the phone unless you export it yourself. " +
-                        "Licences: open source under the MIT License.",
+                    stringResource(R.string.settings_about_privacy),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -517,9 +653,14 @@ fun SettingsScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { showLicences = true }) { Text("Licences") }
+                    TextButton(onClick = { showLicences = true }) {
+                        Text(stringResource(R.string.settings_licences))
+                    }
                     TextButton(onClick = { confirmReset = true }) {
-                        Text("Reset preferences", color = MaterialTheme.colorScheme.error)
+                        Text(
+                            stringResource(R.string.settings_reset_preferences),
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
             }
@@ -533,8 +674,8 @@ fun SettingsScreen(
     if (showDiscardDialog) {
         AlertDialog(
             onDismissRequest = { showDiscardDialog = false },
-            title = { Text("Discard unsaved changes?") },
-            text = { Text("Some settings are not saved yet. Leave them as they were?") },
+            title = { Text(stringResource(R.string.settings_discard_title)) },
+            text = { Text(stringResource(R.string.settings_discard_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     showDiscardDialog = false
@@ -542,39 +683,32 @@ fun SettingsScreen(
                     error = null
                     autoSaveMessage = null
                     onLeave()
-                }) { Text("Discard") }
+                }) { Text(stringResource(R.string.action_discard)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDiscardDialog = false }) { Text("Keep editing") }
+                TextButton(onClick = { showDiscardDialog = false }) {
+                    Text(stringResource(R.string.settings_keep_editing))
+                }
             },
         )
     }
     if (showLicences) {
         AlertDialog(
             onDismissRequest = { showLicences = false },
-            title = { Text("Licences") },
-            text = {
-                Text(
-                    "Takalif is open source software released under the MIT License. You may use, " +
-                        "copy, modify and distribute it under the terms of that licence.\n\n" +
-                        "The bundled IBM Plex Sans Arabic typeface is used under the SIL Open Font License 1.1.",
-                )
-            },
+            title = { Text(stringResource(R.string.settings_licences)) },
+            text = { Text(stringResource(R.string.settings_licences_body)) },
             confirmButton = {
-                TextButton(onClick = { showLicences = false }) { Text("OK") }
+                TextButton(onClick = { showLicences = false }) {
+                    Text(stringResource(R.string.action_ok))
+                }
             },
         )
     }
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text("Reset preferences?") },
-            text = {
-                Text(
-                    "Restores day rollover, default calendar and materialisation windows to their " +
-                        "defaults. Your tasks and ledger history are not affected.",
-                )
-            },
+            title = { Text(stringResource(R.string.settings_reset_title)) },
+            text = { Text(stringResource(R.string.settings_reset_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmReset = false
@@ -585,24 +719,34 @@ fun SettingsScreen(
                             syncDrafts(updated)
                             autoSaveMessage = null
                             error = null
-                            resetMessage = "Preferences reset to defaults."
+                            resetMessage = context.getString(R.string.settings_reset_done)
                             onMutated()
                         } catch (e: Exception) {
-                            error = e.message ?: "Could not reset preferences"
+                            error = e.message ?: context.getString(R.string.settings_could_not_reset)
                         }
                     }
-                }) { Text("Reset") }
+                }) { Text(stringResource(R.string.action_reset)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmReset = false }) { Text("Keep") }
+                TextButton(onClick = { confirmReset = false }) {
+                    Text(stringResource(R.string.action_keep))
+                }
             },
         )
     }
     confirmDelete?.let { period ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("Remove time away?") },
-            text = { Text("${formatDateMedium(period.startDate)} → ${formatDateMedium(period.endDate)} will count toward adherence again.") },
+            title = { Text(stringResource(R.string.settings_remove_time_away_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.settings_remove_time_away_body,
+                        formatDateMedium(period.startDate, locale),
+                        formatDateMedium(period.endDate, locale),
+                    ),
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -612,10 +756,12 @@ fun SettingsScreen(
                         periods = repo.skipPeriods()
                         onMutated()
                     }
-                }) { Text("Remove") }
+                }) { Text(stringResource(R.string.action_remove)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = null }) { Text("Keep") }
+                TextButton(onClick = { confirmDelete = null }) {
+                    Text(stringResource(R.string.action_keep))
+                }
             },
         )
     }

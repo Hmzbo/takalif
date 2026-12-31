@@ -60,13 +60,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.takalif.R
+import app.takalif.core.CalendarKind
 import app.takalif.core.Dates
 import app.takalif.core.OccurrenceStatus
 import app.takalif.core.Timezones
@@ -76,6 +80,10 @@ import java.time.ZoneOffset
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/** Locale of the current Compose configuration (follows the in-app language). */
+@Composable
+fun appLocale(): Locale = LocalConfiguration.current.locales[0]
 
 /** Consistent brand-styled top header used by the main screens. */
 @Composable
@@ -115,6 +123,28 @@ fun statusLabel(status: OccurrenceStatus): String = when (status) {
     OccurrenceStatus.MISSED -> "Missed"
     OccurrenceStatus.SKIPPED -> "Skipped"
 }
+
+fun statusRes(status: OccurrenceStatus): Int = when (status) {
+    OccurrenceStatus.PENDING -> R.string.status_pending
+    OccurrenceStatus.DONE -> R.string.status_done
+    OccurrenceStatus.MISSED -> R.string.status_missed
+    OccurrenceStatus.SKIPPED -> R.string.status_skipped
+}
+
+/** Localized status label for Compose UI; the pure [statusLabel] stays for non-UI code. */
+@Composable
+fun localizedStatusLabel(status: OccurrenceStatus): String = stringResource(statusRes(status))
+
+fun calendarRes(kind: CalendarKind): Int = when (kind) {
+    CalendarKind.GREGORIAN -> R.string.calendar_gregorian
+    CalendarKind.ISLAMIC_UMALQURA -> R.string.calendar_hijri_umalqura
+    CalendarKind.ISLAMIC_CIVIL -> R.string.calendar_hijri_civil
+    CalendarKind.ISLAMIC_TBLA -> R.string.calendar_hijri_tbla
+}
+
+/** Localized calendar label for Compose UI. */
+@Composable
+fun localizedCalendarLabel(kind: CalendarKind): String = stringResource(calendarRes(kind))
 
 /** Short confirmation haptic after a successful ledger action. */
 fun View.performConfirmHaptic() {
@@ -291,24 +321,26 @@ fun DateField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = "Choose a date",
+    placeholder: String? = null,
     supportingText: String? = null,
 ) {
     var showPicker by remember { mutableStateOf(false) }
     val parsed = runCatching { Dates.parseDate(value) }.getOrNull()
-    val display = parsed?.let { formatDateMedium(it.toString()) } ?: value
+    val locale = appLocale()
+    val display = parsed?.let { formatDateMedium(it.toString(), locale) } ?: value
+    val placeholderText = placeholder ?: stringResource(R.string.components_choose_date)
 
     PickerField(
         label = label,
         value = display,
-        placeholder = placeholder,
+        placeholder = placeholderText,
         onClick = { showPicker = true },
         modifier = modifier,
         supportingText = supportingText,
         trailingIcon = {
             Icon(
                 Icons.Default.DateRange,
-                contentDescription = "Pick $label",
+                contentDescription = stringResource(R.string.components_pick, label),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
@@ -335,10 +367,10 @@ fun DateField(
                         }
                         showPicker = false
                     },
-                ) { Text("OK") }
+                ) { Text(stringResource(R.string.action_ok)) }
             },
             dismissButton = {
-                TextButton(onClick = { showPicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showPicker = false }) { Text(stringResource(R.string.action_cancel)) }
             },
         ) {
             DatePicker(state = state)
@@ -355,28 +387,29 @@ fun DateRangeField(
     end: String,
     onRangeChange: (String, String) -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = "Choose dates",
+    placeholder: String? = null,
     supportingText: String? = null,
 ) {
     var showPicker by remember { mutableStateOf(false) }
     val startParsed = runCatching { Dates.parseDate(start) }.getOrNull()
     val endParsed = runCatching { Dates.parseDate(end) }.getOrNull()
+    val locale = appLocale()
     val display = when {
         startParsed == null -> start
-        endParsed == null || end == start -> formatDateMedium(start)
-        else -> "${formatDateMedium(start)} → ${formatDateMedium(end)}"
+        endParsed == null || end == start -> formatDateMedium(start, locale)
+        else -> "${formatDateMedium(start, locale)} – ${formatDateMedium(end, locale)}"
     }
     PickerField(
         label = label,
         value = display,
-        placeholder = placeholder,
+        placeholder = placeholder ?: stringResource(R.string.components_choose_dates),
         onClick = { showPicker = true },
         modifier = modifier,
         supportingText = supportingText,
         trailingIcon = {
             Icon(
                 Icons.Default.DateRange,
-                contentDescription = "Pick $label",
+                contentDescription = stringResource(R.string.components_pick, label),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
@@ -415,7 +448,7 @@ fun DateRangeField(
                         }
                         showPicker = false
                     },
-                ) { Text("OK") }
+                ) { Text(stringResource(R.string.action_ok)) }
             },
             dismissButton = {
                 Row {
@@ -423,9 +456,11 @@ fun DateRangeField(
                         TextButton(onClick = {
                             onRangeChange("", "")
                             showPicker = false
-                        }) { Text("Clear") }
+                        }) { Text(stringResource(R.string.action_clear)) }
                     }
-                    TextButton(onClick = { showPicker = false }) { Text("Cancel") }
+                    TextButton(onClick = { showPicker = false }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
                 }
             },
         ) {
@@ -455,14 +490,14 @@ fun TimeField(
     PickerField(
         label = label,
         value = if (value.isBlank()) "" else formatTimeLabel(value, is24Hour),
-        placeholder = "Not set",
+        placeholder = stringResource(R.string.components_not_set),
         onClick = { showPicker = true },
         modifier = modifier,
         supportingText = supportingText,
         trailingIcon = {
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Pick $label",
+                contentDescription = stringResource(R.string.components_pick, label),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
@@ -486,7 +521,7 @@ fun TimeField(
                 TextButton(onClick = {
                     onValueChange(String.format(Locale.US, "%02d:%02d", state.hour, state.minute))
                     showPicker = false
-                }) { Text("OK") }
+                }) { Text(stringResource(R.string.action_ok)) }
             },
             dismissButton = {
                 Row {
@@ -494,9 +529,11 @@ fun TimeField(
                         TextButton(onClick = {
                             onValueChange("")
                             showPicker = false
-                        }) { Text("Clear") }
+                        }) { Text(stringResource(R.string.action_clear)) }
                     }
-                    TextButton(onClick = { showPicker = false }) { Text("Cancel") }
+                    TextButton(onClick = { showPicker = false }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
                 }
             },
         )
@@ -544,17 +581,18 @@ fun TimezoneField(
         }
     }
 
+    val timezoneLabel = stringResource(R.string.components_timezone)
     PickerField(
-        label = "Timezone",
+        label = timezoneLabel,
         value = value.replace('_', ' '),
-        placeholder = "Choose a timezone",
+        placeholder = stringResource(R.string.components_choose_timezone),
         onClick = { showPicker = true },
         modifier = modifier,
-        supportingText = "Auto-detected from your device on first launch. Tap to choose another zone.",
+        supportingText = stringResource(R.string.components_timezone_help),
         trailingIcon = {
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Change timezone",
+                contentDescription = stringResource(R.string.components_change_timezone),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
@@ -577,13 +615,13 @@ fun TimezoneField(
         }
         AlertDialog(
             onDismissRequest = { showPicker = false },
-            title = { Text("Timezone") },
+            title = { Text(timezoneLabel) },
             text = {
                 Column(Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Search city or region") },
+                        placeholder = { Text(stringResource(R.string.components_search_timezone)) },
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         modifier = Modifier.fillMaxWidth(),
@@ -598,7 +636,7 @@ fun TimezoneField(
                         }
                     } else if (filtered.isEmpty()) {
                         Text(
-                            "No timezones match \"$query\".",
+                            stringResource(R.string.components_no_timezone_match, query),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 16.dp),
@@ -644,7 +682,7 @@ fun TimezoneField(
                                     if (id == value) {
                                         Icon(
                                             Icons.Default.Check,
-                                            contentDescription = "Selected",
+                                            contentDescription = stringResource(R.string.components_selected),
                                             tint = MaterialTheme.colorScheme.primary,
                                         )
                                     }
@@ -655,7 +693,9 @@ fun TimezoneField(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showPicker = false }) { Text("Close") }
+                TextButton(onClick = { showPicker = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
             },
         )
     }

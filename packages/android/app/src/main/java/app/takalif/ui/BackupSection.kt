@@ -25,7 +25,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.takalif.R
 import app.takalif.core.BackupDocument
 import app.takalif.core.backupToJson
 import app.takalif.core.ledgerToCsv
@@ -66,7 +68,7 @@ fun BackupSection(repo: TakalifRepository, onMutated: () -> Unit) {
     fun finish(failure: Throwable? = null, note: String? = null) {
         busy = false
         if (failure != null) {
-            error = failure.message ?: "Something went wrong"
+            error = failure.message ?: context.getString(R.string.backup_could_not_read)
         } else if (note != null) {
             message = note
         }
@@ -88,7 +90,11 @@ fun BackupSection(repo: TakalifRepository, onMutated: () -> Unit) {
                 val nowMillis = System.currentTimeMillis()
                 recordLastBackup(context, nowMillis)
                 lastBackupMillis = nowMillis
-                note = "Backup saved: ${doc.rules.size} task(s), ${doc.occurrences.size} ledger row(s)."
+                note = context.getString(
+                    R.string.backup_saved,
+                    doc.rules.size,
+                    doc.occurrences.size,
+                )
             }.exceptionOrNull()
             finish(failure, note)
         }
@@ -108,7 +114,7 @@ fun BackupSection(repo: TakalifRepository, onMutated: () -> Unit) {
                     ledgerToCsv(toLedgerCsvRows(occurrences, rules))
                 }
                 withContext(Dispatchers.IO) { writeTextFile(context, uri, csv) }
-                note = "Ledger saved: ${occurrences.size} row(s)."
+                note = context.getString(R.string.backup_ledger_saved, occurrences.size)
             }.exceptionOrNull()
             finish(failure, note)
         }
@@ -125,7 +131,7 @@ fun BackupSection(repo: TakalifRepository, onMutated: () -> Unit) {
                 val rules = repo.rules(includeArchived = true)
                 val ics = withContext(Dispatchers.Default) { rulesToVCalendar(rules) }
                 withContext(Dispatchers.IO) { writeTextFile(context, uri, ics) }
-                note = "Schedules saved: ${rules.size} task(s)."
+                note = context.getString(R.string.backup_schedules_saved, rules.size)
             }.exceptionOrNull()
             finish(failure, note)
         }
@@ -150,22 +156,23 @@ fun BackupSection(repo: TakalifRepository, onMutated: () -> Unit) {
                 error = null
                 pendingRestore = doc
             } else {
-                finish(failure ?: IllegalStateException("Could not read the backup"))
+                finish(
+                    failure ?: IllegalStateException(context.getString(R.string.backup_could_not_read)),
+                )
             }
         }
     }
 
-    Text("Backup & export", style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.backup_title), style = MaterialTheme.typography.titleMedium)
     Text(
-        "Your data lives only on this device. Export a backup to keep somewhere safe, or export a " +
-            "spreadsheet or calendar copy. Restoring a backup replaces everything on this device.",
+        stringResource(R.string.backup_intro),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
     val nowMillis = System.currentTimeMillis()
     val needsBackup = backupNeedsNudge(lastBackupMillis, nowMillis)
-    val nudgeText = formatBackupNudge(lastBackupMillis, nowMillis)
+    val nudgeText = backupNudgeText(context, lastBackupMillis, nowMillis)
     if (needsBackup) {
         Card(
             colors = CardDefaults.cardColors(
@@ -194,9 +201,9 @@ fun BackupSection(repo: TakalifRepository, onMutated: () -> Unit) {
         },
         enabled = !busy,
         modifier = Modifier.fillMaxWidth(),
-    ) { Text("Export backup (JSON)") }
+    ) { Text(stringResource(R.string.backup_export_json)) }
     Text(
-        "Complete backup — tasks, history and settings. Restorable.",
+        stringResource(R.string.backup_export_json_help),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -205,20 +212,20 @@ fun BackupSection(repo: TakalifRepository, onMutated: () -> Unit) {
         onClick = { pickBackup.launch(arrayOf("*/*")) },
         enabled = !busy,
         modifier = Modifier.fillMaxWidth(),
-    ) { Text("Restore from backup…") }
+    ) { Text(stringResource(R.string.backup_restore)) }
     Text(
-        "Replaces all tasks, history and settings on this device.",
+        stringResource(R.string.backup_restore_help),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
     Text(
-        "Other formats",
+        stringResource(R.string.backup_other_formats),
         style = MaterialTheme.typography.titleSmall,
         modifier = Modifier.padding(top = 4.dp),
     )
     Text(
-        "For spreadsheets and calendar apps — export only.",
+        stringResource(R.string.backup_other_formats_help),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -228,7 +235,7 @@ fun BackupSection(repo: TakalifRepository, onMutated: () -> Unit) {
         },
         enabled = !busy,
         modifier = Modifier.fillMaxWidth(),
-    ) { Text("Export ledger (CSV)") }
+    ) { Text(stringResource(R.string.backup_export_csv)) }
 
     OutlinedButton(
         onClick = {
@@ -236,7 +243,7 @@ fun BackupSection(repo: TakalifRepository, onMutated: () -> Unit) {
         },
         enabled = !busy,
         modifier = Modifier.fillMaxWidth(),
-    ) { Text("Export schedules (VTODO)") }
+    ) { Text(stringResource(R.string.backup_export_vtodo)) }
 
     if (busy) {
         Spacer(Modifier.height(4.dp))
@@ -254,12 +261,16 @@ fun BackupSection(repo: TakalifRepository, onMutated: () -> Unit) {
     pendingRestore?.let { doc ->
         AlertDialog(
             onDismissRequest = { pendingRestore = null },
-            title = { Text("Restore backup?") },
+            title = { Text(stringResource(R.string.backup_restore_confirm_title)) },
             text = {
                 Text(
-                    "This replaces all tasks, ledger history and settings on this device with the " +
-                        "backup from ${doc.exportedAt.take(10)} — ${doc.rules.size} task(s), " +
-                        "${doc.occurrences.size} ledger row(s), ${doc.skipPeriods.size} time-away range(s).",
+                    stringResource(
+                        R.string.backup_restore_confirm_body,
+                        doc.exportedAt.take(10),
+                        doc.rules.size,
+                        doc.occurrences.size,
+                        doc.skipPeriods.size,
+                    ),
                 )
             },
             confirmButton = {
@@ -271,16 +282,34 @@ fun BackupSection(repo: TakalifRepository, onMutated: () -> Unit) {
                         val failure = runCatching {
                             val counts = repo.restoreBackup(doc)
                             onMutated()
-                            note = "Restored ${counts.rules} task(s) and ${counts.occurrences} ledger row(s)."
+                            note = context.getString(
+                                R.string.backup_restored,
+                                counts.rules,
+                                counts.occurrences,
+                            )
                         }.exceptionOrNull()
                         finish(failure, note)
                     }
-                }) { Text("Restore") }
+                }) { Text(stringResource(R.string.action_restore)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingRestore = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingRestore = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             },
         )
+    }
+}
+
+/** Localized backup nudge using the same 30-day staleness rule as [backupNeedsNudge]. */
+internal fun backupNudgeText(context: Context, lastBackupMillis: Long?, nowMillis: Long): String {
+    if (lastBackupMillis == null) return context.getString(R.string.backup_nudge_none)
+    val days = ((nowMillis - lastBackupMillis).coerceAtLeast(0L)) / (24 * 60 * 60 * 1000L)
+    return when {
+        days == 0L -> context.getString(R.string.backup_nudge_today)
+        days == 1L -> context.getString(R.string.backup_nudge_yesterday)
+        days < 30L -> context.getString(R.string.backup_nudge_days, days)
+        else -> context.getString(R.string.backup_nudge_stale, days)
     }
 }
 
@@ -301,20 +330,22 @@ internal fun recordLastBackup(context: Context, nowMillis: Long) {
 
 private fun writeTextFile(context: Context, uri: Uri, text: String) {
     val stream = context.contentResolver.openOutputStream(uri, "wt")
-        ?: error("Could not open the selected file")
+        ?: error(context.getString(R.string.backup_could_not_open))
     stream.use { it.write(text.toByteArray(Charsets.UTF_8)) }
 }
 
 private fun readTextFile(context: Context, uri: Uri): String {
     val stream = context.contentResolver.openInputStream(uri)
-        ?: error("Could not open the selected file")
+        ?: error(context.getString(R.string.backup_could_not_open))
     return stream.use { input ->
         val buffer = java.io.ByteArrayOutputStream()
         val chunk = ByteArray(64 * 1024)
         while (true) {
             val read = input.read(chunk)
             if (read < 0) break
-            if (buffer.size() + read > MAX_BACKUP_BYTES) error("Backup file is too large")
+            if (buffer.size() + read > MAX_BACKUP_BYTES) {
+                error(context.getString(R.string.backup_too_large))
+            }
             buffer.write(chunk, 0, read)
         }
         String(buffer.toByteArray(), Charsets.UTF_8)

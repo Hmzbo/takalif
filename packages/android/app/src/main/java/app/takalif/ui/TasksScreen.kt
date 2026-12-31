@@ -55,11 +55,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.takalif.R
 import app.takalif.core.CalendarKind
 import app.takalif.core.Dates
 import app.takalif.core.EndMode
@@ -79,6 +82,9 @@ import app.takalif.data.CreateRuleInput
 import app.takalif.data.EditPreview
 import app.takalif.data.TakalifRepository
 import app.takalif.data.UpdateRuleInput
+import app.takalif.notifications.ReminderNotifications
+import app.takalif.notifications.ReminderScheduler
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
@@ -93,20 +99,24 @@ fun TasksScreen(
     onMutated: () -> Unit,
     onNewTask: () -> Unit = {},
     onEditRule: (Rule) -> Unit = {},
+    defaultCalendar: CalendarKind = CalendarKind.GREGORIAN,
 ) {
     var rules by remember { mutableStateOf<List<Rule>?>(null) }
+    var today by remember { mutableStateOf("") }
     var confirmArchive by remember { mutableStateOf<Rule?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     LaunchedEffect(refreshToken) {
+        today = repo.today()
         rules = repo.rules(includeArchived = true)
     }
 
     fun mutate(block: suspend () -> Unit) {
         scope.launch {
             runCatching { block() }
-                .onFailure { message = it.message ?: "Could not update the task" }
+                .onFailure { message = it.message ?: context.getString(R.string.tasks_could_not_update) }
             onMutated()
         }
     }
@@ -131,15 +141,22 @@ fun TasksScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ScreenHeader(
-            title = "Recurring tasks",
-            subtitle = "Repeating commitments. Time away lives under Settings, never as a task.",
+            title = stringResource(R.string.screen_tasks_title),
+            subtitle = stringResource(R.string.tasks_subtitle),
             actions = {
                 Button(onClick = onNewTask) {
                     Icon(Icons.Default.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
-                    Text("New task")
+                    Text(stringResource(R.string.tasks_new_task))
                 }
             },
+        )
+
+        QuickAddField(
+            repo = repo,
+            today = today,
+            defaultCalendar = defaultCalendar,
+            onCreated = onMutated,
         )
 
         message?.let { text ->
@@ -157,7 +174,7 @@ fun TasksScreen(
                         Modifier.weight(1f),
                         color = MaterialTheme.colorScheme.onErrorContainer,
                     )
-                    TextButton(onClick = { message = null }) { Text("OK") }
+                    TextButton(onClick = { message = null }) { Text(stringResource(R.string.action_ok)) }
                 }
             }
         }
@@ -168,9 +185,9 @@ fun TasksScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("No recurring tasks yet.", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.tasks_empty_title), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Tap New task to create your first commitment.",
+                    stringResource(R.string.tasks_empty_body),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -189,7 +206,7 @@ fun TasksScreen(
 
         if (paused.isNotEmpty()) {
             Text(
-                "Paused · not generating",
+                stringResource(R.string.tasks_paused_header),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
@@ -207,7 +224,7 @@ fun TasksScreen(
 
         if (archived.isNotEmpty()) {
             Text(
-                "Archived · history preserved",
+                stringResource(R.string.tasks_archived_header),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
@@ -226,20 +243,18 @@ fun TasksScreen(
     confirmArchive?.let { rule ->
         AlertDialog(
             onDismissRequest = { confirmArchive = null },
-            title = { Text("Archive task?") },
-            text = {
-                Text(
-                    "\"${rule.title}\" stops generating new occurrences. Past entries stay in your history.",
-                )
-            },
+            title = { Text(stringResource(R.string.tasks_archive_title)) },
+            text = { Text(stringResource(R.string.tasks_archive_body, rule.title)) },
             confirmButton = {
                 TextButton(onClick = {
                     mutate { repo.archiveRule(rule.id) }
                     confirmArchive = null
-                }) { Text("Archive") }
+                }) { Text(stringResource(R.string.action_archive)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmArchive = null }) { Text("Keep") }
+                TextButton(onClick = { confirmArchive = null }) {
+                    Text(stringResource(R.string.action_keep))
+                }
             },
         )
     }
@@ -254,6 +269,7 @@ private fun TaskCard(
     onArchive: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val moreActionsLabel = stringResource(R.string.tasks_more_actions, rule.title)
     Card(Modifier.fillMaxWidth().clickable(onClick = onEdit)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.Top) {
@@ -267,7 +283,7 @@ private fun TaskCard(
                     IconButton(
                         onClick = { menuOpen = true },
                         modifier = Modifier.semantics {
-                            contentDescription = "More actions for ${rule.title}"
+                            contentDescription = moreActionsLabel
                         },
                     ) {
                         Icon(Icons.Default.MoreVert, contentDescription = null)
@@ -277,21 +293,32 @@ private fun TaskCard(
                         onDismissRequest = { menuOpen = false },
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Duplicate") },
+                            text = { Text(stringResource(R.string.tasks_duplicate)) },
                             onClick = {
                                 menuOpen = false
                                 onDuplicate()
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text(if (rule.paused) "Resume" else "Pause") },
+                            text = {
+                                Text(
+                                    stringResource(
+                                        if (rule.paused) R.string.tasks_resume else R.string.tasks_pause,
+                                    ),
+                                )
+                            },
                             onClick = {
                                 menuOpen = false
                                 onTogglePause()
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Archive", color = MaterialTheme.colorScheme.error) },
+                            text = {
+                                Text(
+                                    stringResource(R.string.action_archive),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            },
                             onClick = {
                                 menuOpen = false
                                 onArchive()
@@ -303,14 +330,14 @@ private fun TaskCard(
             RuleDetails(rule)
             if (rule.paused) {
                 Text(
-                    "Paused · resume from the menu",
+                    stringResource(R.string.tasks_paused_hint),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text("Edit")
+                    Text(stringResource(R.string.action_edit))
                 }
             }
         }
@@ -331,7 +358,7 @@ private fun ArchivedTaskCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onRestore) { Text("Restore") }
+                TextButton(onClick = onRestore) { Text(stringResource(R.string.action_restore)) }
             }
             RuleDetails(rule, muted = true)
         }
@@ -345,18 +372,19 @@ private fun RuleDetails(rule: Rule, muted: Boolean = false) {
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val locale = appLocale()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            describeRRule(rule.rrule, rule.calendar),
+            describeRRule(rule.rrule, rule.calendar, locale),
             style = MaterialTheme.typography.bodyMedium,
             color = detailColor,
         )
         if (rule.calendar != CalendarKind.GREGORIAN) {
             Text(
-                "· ${calendarLabel(rule.calendar)}",
+                "· ${localizedCalendarLabel(rule.calendar)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (muted) detailColor else MaterialTheme.colorScheme.primary,
             )
@@ -364,9 +392,9 @@ private fun RuleDetails(rule: Rule, muted: Boolean = false) {
     }
     val meta = listOfNotNull(
         rule.category?.takeIf { it.isNotBlank() },
-        if (rule.trackStreak) "streak on" else null,
-        rule.dueTime?.let { "due $it" },
-        rule.reminderTime?.let { "reminds $it" },
+        if (rule.trackStreak) stringResource(R.string.tasks_streak_on) else null,
+        rule.dueTime?.let { stringResource(R.string.due_at, it) },
+        rule.reminderTime?.let { stringResource(R.string.reminds_at, it) },
     )
     if (meta.isNotEmpty()) {
         Text(
@@ -396,11 +424,17 @@ internal fun TaskFormScreen(
     template: QuickTaskTemplate? = null,
 ) {
     val initialToday = today.ifEmpty { java.time.LocalDate.now().toString() }
+    val context = LocalContext.current
+    val locale = appLocale()
+    val notificationsEnabled = remember { ReminderNotifications.enabled(context) }
+    val exactAlarmsAllowed = remember { ReminderScheduler.canScheduleExactAlarms(context) }
     val formKey = rule?.id ?: template?.id ?: "new"
-    var title by rememberSaveable(formKey) { mutableStateOf(rule?.title ?: template?.title ?: "") }
+    var title by rememberSaveable(formKey) {
+        mutableStateOf(rule?.title ?: template?.let { context.getString(it.titleRes) } ?: "")
+    }
     var description by rememberSaveable(formKey) { mutableStateOf(rule?.description ?: "") }
     var calendar by rememberSaveable(formKey) {
-        mutableStateOf(rule?.calendar ?: defaultCalendar)
+        mutableStateOf(rule?.calendar ?: templateCalendar(template, defaultCalendar))
     }
     var dtstartDate by rememberSaveable(formKey) { mutableStateOf(rule?.dtstartDate ?: initialToday) }
     var dueTime by rememberSaveable(formKey) { mutableStateOf(rule?.dueTime ?: "") }
@@ -420,7 +454,7 @@ internal fun TaskFormScreen(
     var spec by rememberSaveable(formKey, stateSaver = ScheduleSpecSaver) {
         mutableStateOf(initialSpec)
     }
-    val scheduleProblem = scheduleIssue(spec, dtstartDate)
+    val scheduleProblem = scheduleIssue(spec, dtstartDate, locale)
     val computedRrule: String = if (rule != null && spec == initialSpec) {
         rule.rrule
     } else {
@@ -479,9 +513,9 @@ internal fun TaskFormScreen(
                 }
                 onSaved()
             } catch (e: IllegalArgumentException) {
-                error = e.message ?: "Could not save the task"
+                error = e.message ?: context.getString(R.string.tasks_form_could_not_save)
             } catch (e: Exception) {
-                error = e.message ?: "Could not save the task"
+                error = e.message ?: context.getString(R.string.tasks_form_could_not_save)
             } finally {
                 saving = false
             }
@@ -489,11 +523,11 @@ internal fun TaskFormScreen(
     }
 
     fun validationProblem(): String? {
-        if (title.isBlank()) return "A title is required."
+        if (title.isBlank()) return context.getString(R.string.tasks_form_title_required)
         scheduleProblem?.let { return it }
         return when {
-            computedRrule.isBlank() -> "A schedule is required."
-            !validateRRule(computedRrule, dtstartDate) -> "That schedule is not valid."
+            computedRrule.isBlank() -> context.getString(R.string.tasks_form_schedule_required)
+            !validateRRule(computedRrule, dtstartDate) -> context.getString(R.string.tasks_form_invalid)
             else -> null
         }
     }
@@ -508,10 +542,10 @@ internal fun TaskFormScreen(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onCancel) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
             }
             Text(
-                if (rule == null) "New task" else "Edit task",
+                stringResource(if (rule == null) R.string.tasks_form_new else R.string.tasks_form_edit),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
             )
@@ -520,38 +554,38 @@ internal fun TaskFormScreen(
         OutlinedTextField(
             value = title,
             onValueChange = { title = it },
-            label = { Text("Title") },
+            label = { Text(stringResource(R.string.tasks_form_title)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = description,
             onValueChange = { description = it },
-            label = { Text("Description (optional)") },
+            label = { Text(stringResource(R.string.tasks_form_description)) },
             minLines = 2,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth(),
         )
 
         // ---- Calendar (before Schedule: month/day anchors depend on it) -----
-        Text("Calendar", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.tasks_form_calendar), style = MaterialTheme.typography.titleMedium)
         ChipRow {
             CALENDAR_KINDS.forEach { kind ->
                 FilterChip(
                     selected = calendar == kind,
                     onClick = { calendar = kind },
-                    label = { Text(calendarLabel(kind)) },
+                    label = { Text(localizedCalendarLabel(kind)) },
                 )
             }
         }
         Text(
-            "Month and day anchors are interpreted in this calendar.",
+            stringResource(R.string.tasks_form_calendar_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         // ---- Schedule ------------------------------------------------------
-        Text("Schedule", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.tasks_form_schedule), style = MaterialTheme.typography.titleMedium)
         ScheduleEditor(
             spec = spec,
             onSpecChange = { spec = it },
@@ -561,7 +595,7 @@ internal fun TaskFormScreen(
         val previewError = scheduleProblem ?: if (
             computedRrule.isNotBlank() && !validateRRule(computedRrule, dtstartDate)
         ) {
-            "That schedule is not valid."
+            context.getString(R.string.tasks_form_invalid)
         } else {
             null
         }
@@ -593,7 +627,7 @@ internal fun TaskFormScreen(
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "Repeats",
+                    stringResource(R.string.tasks_form_repeats),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -605,26 +639,26 @@ internal fun TaskFormScreen(
                     )
                 } else {
                     Text(
-                        describeRRule(computedRrule, calendar),
+                        describeRRule(computedRrule, calendar, locale),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        "Next occurrences",
+                        stringResource(R.string.tasks_form_next),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp),
                     )
                     if (nextDates.isEmpty()) {
                         Text(
-                            "None in the next 12 years from today.",
+                            stringResource(R.string.tasks_form_none_next),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("next-occurrences"),
                         )
                     } else {
                         Text(
-                            nextDates.joinToString(" · ") { formatDateMedium(it) },
+                            nextDates.joinToString(" · ") { formatDateMedium(it, locale) },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("next-occurrences"),
@@ -635,34 +669,48 @@ internal fun TaskFormScreen(
         }
 
         DateField(
-            label = "Starts on",
+            label = stringResource(R.string.tasks_form_starts),
             value = dtstartDate,
             onValueChange = { dtstartDate = it },
         )
         Text(
-            "Nothing is ever materialised before the task was created.",
+            stringResource(R.string.tasks_form_created_floor),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         TimeField(
-            label = "Due time",
+            label = stringResource(R.string.tasks_form_due_time),
             value = dueTime,
             onValueChange = { dueTime = it },
-            supportingText = "Optional. When set, lateness becomes measurable.",
+            supportingText = stringResource(R.string.tasks_form_due_help),
         )
-        TimeQuickPicks(prefix = "due", value = dueTime, onValueChange = { dueTime = it })
+        TimeQuickPicks(
+            prefix = stringResource(R.string.tasks_form_quick_due),
+            value = dueTime,
+            onValueChange = { dueTime = it },
+        )
         TimeField(
-            label = "Remind me at",
+            label = stringResource(R.string.tasks_form_remind),
             value = reminderTime,
             onValueChange = { reminderTime = it },
-            supportingText = "Optional local notification time on the occurrence day.",
+            supportingText = when {
+                reminderTime.isNotBlank() && !notificationsEnabled ->
+                    context.getString(R.string.tasks_form_remind_no_permission)
+                reminderTime.isNotBlank() && !exactAlarmsAllowed ->
+                    context.getString(R.string.tasks_form_remind_inexact)
+                else -> context.getString(R.string.tasks_form_remind_help)
+            },
         )
-        TimeQuickPicks(prefix = "remind", value = reminderTime, onValueChange = { reminderTime = it })
+        TimeQuickPicks(
+            prefix = stringResource(R.string.tasks_form_quick_remind),
+            value = reminderTime,
+            onValueChange = { reminderTime = it },
+        )
         OutlinedTextField(
             value = category,
             onValueChange = { category = it },
-            label = { Text("Category (optional)") },
+            label = { Text(stringResource(R.string.tasks_form_category)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -672,17 +720,17 @@ internal fun TaskFormScreen(
                 checked = trackStreak,
                 onCheckedChange = { trackStreak = it },
             )
-            Text("Track a streak for this task")
+            Text(stringResource(R.string.tasks_form_streak))
         }
 
         if (rule != null) {
             DateField(
-                label = "Effective from",
+                label = stringResource(R.string.tasks_form_effective),
                 value = effectiveFrom,
                 onValueChange = { effectiveFrom = it },
             )
             Text(
-                "Schedule edits open a new version from this date. Settled history is never rewritten.",
+                stringResource(R.string.tasks_form_effective_help),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -697,7 +745,7 @@ internal fun TaskFormScreen(
                 onClick = onCancel,
                 enabled = !saving && !previewing,
                 modifier = Modifier.weight(1f),
-            ) { Text("Cancel") }
+            ) { Text(stringResource(R.string.action_cancel)) }
             Button(
                 onClick = {
                     val problem = validationProblem()
@@ -718,7 +766,7 @@ internal fun TaskFormScreen(
                                     effectiveFrom = effectiveFrom.trim(),
                                 )
                             } catch (e: Exception) {
-                                error = e.message ?: "Could not preview the schedule change"
+                                error = e.message ?: context.getString(R.string.tasks_form_could_not_preview)
                             } finally {
                                 previewing = false
                             }
@@ -731,12 +779,14 @@ internal fun TaskFormScreen(
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
-                    when {
-                        saving -> "Saving…"
-                        previewing -> "Checking…"
-                        rule == null -> "Create task"
-                        else -> "Save changes"
-                    },
+                    stringResource(
+                        when {
+                            saving -> R.string.tasks_form_saving
+                            previewing -> R.string.tasks_form_checking
+                            rule == null -> R.string.tasks_form_create
+                            else -> R.string.tasks_form_save
+                        },
+                    ),
                 )
             }
         }
@@ -792,7 +842,8 @@ private fun ScheduleChangeSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val effectiveLabel = runCatching { formatDateMedium(effectiveFrom) }.getOrDefault(effectiveFrom)
+    val locale = appLocale()
+    val effectiveLabel = runCatching { formatDateMedium(effectiveFrom, locale) }.getOrDefault(effectiveFrom)
     ModalBottomSheet(
         onDismissRequest = { if (!saving) onDismiss() },
         sheetState = sheetState,
@@ -806,36 +857,36 @@ private fun ScheduleChangeSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "Schedule change preview",
+                stringResource(R.string.preview_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                "Takes effect from $effectiveLabel. Settled history is never rewritten.",
+                stringResource(R.string.preview_takes_effect, effectiveLabel),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (!preview.changed) {
                 Text(
-                    "No pending ledger entries change. The new schedule starts on this date.",
+                    stringResource(R.string.preview_no_change),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             } else {
                 if (preview.added.isNotEmpty()) {
                     PreviewChangeRow(
-                        title = "Adds ${preview.added.size} new occurrence${plural(preview.added.size)}",
+                        title = stringResource(R.string.preview_adds, preview.added.size),
                         dates = preview.added,
                     )
                 }
                 if (preview.withdrawn.isNotEmpty()) {
                     PreviewChangeRow(
-                        title = "Withdraws ${preview.withdrawn.size} pending occurrence${plural(preview.withdrawn.size)}",
+                        title = stringResource(R.string.preview_withdraws, preview.withdrawn.size),
                         dates = preview.withdrawn.map { it.scheduledDate },
                     )
                 }
                 if (preview.neutralised.isNotEmpty()) {
                     PreviewChangeRow(
-                        title = "Marks ${preview.neutralised.size} past pending occurrence${plural(preview.neutralised.size)} as skipped",
+                        title = stringResource(R.string.preview_marks, preview.neutralised.size),
                         dates = preview.neutralised.map { it.scheduledDate },
                     )
                 }
@@ -848,12 +899,18 @@ private fun ScheduleChangeSheet(
                     onClick = onDismiss,
                     enabled = !saving,
                     modifier = Modifier.weight(1f),
-                ) { Text("Keep editing") }
+                ) { Text(stringResource(R.string.preview_keep_editing)) }
                 Button(
                     onClick = onConfirm,
                     enabled = !saving,
                     modifier = Modifier.weight(1f),
-                ) { Text(if (saving) "Saving…" else "Apply change") }
+                ) {
+                    Text(
+                        stringResource(
+                            if (saving) R.string.tasks_form_saving else R.string.preview_apply,
+                        ),
+                    )
+                }
             }
         }
     }
@@ -870,21 +927,27 @@ private fun PreviewChangeRow(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
         )
+        val locale = appLocale()
+        val overflow = (dates.size - 4).coerceAtLeast(0)
+        val moreText = if (overflow > 0) stringResource(R.string.calendar_more, overflow) else ""
         Text(
-            summarizeDates(dates),
+            summarizeDates(dates, locale, moreText = moreText),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
-private fun plural(count: Int): String = if (count == 1) "" else "s"
-
-private fun summarizeDates(dates: List<String>, limit: Int = 4): String {
+private fun summarizeDates(
+    dates: List<String>,
+    locale: Locale,
+    limit: Int = 4,
+    moreText: String = "",
+): String {
     val shown = dates.take(limit).joinToString(" · ") { date ->
-        runCatching { formatDateMedium(date) }.getOrDefault(date)
+        runCatching { formatDateMedium(date, locale) }.getOrDefault(date)
     }
-    return if (dates.size > limit) "$shown · +${dates.size - limit} more" else shown
+    return if (dates.size > limit) "$shown · $moreText" else shown
 }
 
 @Composable

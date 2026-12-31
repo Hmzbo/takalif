@@ -31,10 +31,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.takalif.R
 import app.takalif.core.AdherenceSummary
 import app.takalif.core.OccurrenceCounts
 import app.takalif.core.OccurrenceStatus
@@ -58,9 +60,9 @@ fun AdherenceRing(
         label = "adherence-ring",
     )
     val description = if (adherence == null) {
-        "Adherence: no elapsed occurrences"
+        stringResource(R.string.stats_adherence_none)
     } else {
-        "Adherence ${formatAdherence(adherence)}"
+        stringResource(R.string.stats_adherence_desc, formatAdherence(adherence))
     }
     Box(
         modifier = modifier
@@ -105,7 +107,7 @@ fun AdherenceRing(
                 },
             )
             Text(
-                "adherence",
+                stringResource(R.string.stats_adherence),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -123,7 +125,12 @@ fun AdherenceStackedBar(
     modifier: Modifier = Modifier,
     barHeight: Dp = 14.dp,
 ) {
-    val description = "Done ${counts.done}, missed ${counts.missed}, skipped ${counts.skipped}"
+    val description = stringResource(
+        R.string.stats_bar_desc,
+        counts.done,
+        counts.missed,
+        counts.skipped,
+    )
     val shape = RoundedCornerShape(50)
     Box(
         modifier = modifier
@@ -162,6 +169,7 @@ fun AdherenceSummaryCard(
     modifier: Modifier = Modifier,
 ) {
     val counts = summary.counts
+    val skippedLabel = stringResource(R.string.status_skipped).lowercase()
     Card(modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -177,13 +185,13 @@ fun AdherenceSummaryCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        formatCounts(counts),
+                        formatCounts(counts, skippedLabel),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
                     if (counts.pending > 0) {
                         Text(
-                            "${counts.pending} pending · not counted yet",
+                            stringResource(R.string.stats_pending_note, counts.pending),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -191,10 +199,10 @@ fun AdherenceSummaryCard(
                     if (summary.behind.last7 > 0 || summary.behind.last30 > 0) {
                         val parts = buildList {
                             if (summary.behind.last7 > 0) {
-                                add("${summary.behind.last7} missed in the last 7 days")
+                                add(stringResource(R.string.stats_missed_7, summary.behind.last7))
                             }
                             if (summary.behind.last30 > 0) {
-                                add("${summary.behind.last30} missed in the last 30 days")
+                                add(stringResource(R.string.stats_missed_30, summary.behind.last30))
                             }
                         }
                         Text(
@@ -205,8 +213,11 @@ fun AdherenceSummaryCard(
                     }
                     if (summary.late > 0 && summary.lateRate != null) {
                         Text(
-                            "${summary.late} after the due time " +
-                                "(${(summary.lateRate * 100).roundToInt()}% of completions)",
+                            stringResource(
+                                R.string.stats_late,
+                                summary.late,
+                                (summary.lateRate * 100).roundToInt(),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -219,9 +230,9 @@ fun AdherenceSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                SummaryLegendItem("Done", counts.done, OccurrenceStatus.DONE)
-                SummaryLegendItem("Missed", counts.missed, OccurrenceStatus.MISSED)
-                SummaryLegendItem("Skipped", counts.skipped, OccurrenceStatus.SKIPPED)
+                SummaryLegendItem(stringResource(R.string.status_done), counts.done, OccurrenceStatus.DONE)
+                SummaryLegendItem(stringResource(R.string.status_missed), counts.missed, OccurrenceStatus.MISSED)
+                SummaryLegendItem(stringResource(R.string.status_skipped), counts.skipped, OccurrenceStatus.SKIPPED)
             }
         }
     }
@@ -253,19 +264,25 @@ fun TrendList(
     rangeTo: String,
     modifier: Modifier = Modifier,
 ) {
+    val locale = appLocale()
     val includeYear = trend.any { point ->
         runCatching { app.takalif.core.Dates.parseDate(point.bucket).year }.getOrNull() !=
             runCatching { app.takalif.core.Dates.parseDate(rangeTo).year }.getOrNull()
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         trend.forEach { point ->
-            val label = formatTrendLabel(point.bucket, unit, rangeTo, includeYear)
+            val label = formatTrendLabel(point.bucket, unit, rangeTo, includeYear, locale)
             val description = if (point.adherence == null) {
-                "$label: no elapsed data"
+                stringResource(R.string.stats_trend_no_data, label)
             } else {
-                "$label: ${formatAdherence(point.adherence)} adherence, " +
-                    "${point.counts.done} done, ${point.counts.missed} missed, " +
-                    "${point.counts.skipped} skipped"
+                stringResource(
+                    R.string.stats_trend_desc,
+                    label,
+                    formatAdherence(point.adherence),
+                    point.counts.done,
+                    point.counts.missed,
+                    point.counts.skipped,
+                )
             }
             Row(
                 modifier = Modifier

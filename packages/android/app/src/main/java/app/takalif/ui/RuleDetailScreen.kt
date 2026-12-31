@@ -44,10 +44,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.takalif.R
 import app.takalif.core.CalendarKind
 import app.takalif.core.Dates
 import app.takalif.core.Occurrence
@@ -69,6 +71,7 @@ fun RuleDetailScreen(
     refreshToken: Int,
     onBack: () -> Unit,
     showBackButton: Boolean = true,
+    weekStartsOn: WeekStart = WeekStart.MONDAY,
 ) {
     var today by remember { mutableStateOf<String?>(null) }
     var range by rememberSaveable { mutableStateOf(StatsRange.MONTH) }
@@ -92,6 +95,7 @@ fun RuleDetailScreen(
     BackHandler { onBack() }
 
     val data = report
+    val locale = appLocale()
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("rule-detail-list"),
         contentPadding = PaddingValues(16.dp),
@@ -102,18 +106,25 @@ fun RuleDetailScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (showBackButton) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.action_back),
+                            )
                         }
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            data?.rule?.title ?: "Task",
+                            data?.rule?.title ?: stringResource(R.string.today_task_fallback),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                         )
                         data?.let { loadedReport ->
                             Text(
-                                describeRRule(loadedReport.rule.rrule, loadedReport.rule.calendar),
+                                describeRRule(
+                                    loadedReport.rule.rrule,
+                                    loadedReport.rule.calendar,
+                                    locale,
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -124,10 +135,14 @@ fun RuleDetailScreen(
                     val rule = loadedReport.rule
                     val meta = listOfNotNull(
                         rule.category?.takeIf { it.isNotBlank() },
-                        if (!rule.active) "Archived" else if (rule.paused) "Paused" else null,
-                        if (rule.calendar != CalendarKind.GREGORIAN) calendarLabel(rule.calendar) else null,
-                        rule.dueTime?.let { "due $it" },
-                        rule.reminderTime?.let { "reminds $it" },
+                        when {
+                            !rule.active -> stringResource(R.string.rule_archived)
+                            rule.paused -> stringResource(R.string.rule_paused)
+                            else -> null
+                        },
+                        if (rule.calendar != CalendarKind.GREGORIAN) localizedCalendarLabel(rule.calendar) else null,
+                        rule.dueTime?.let { stringResource(R.string.due_at, it) },
+                        rule.reminderTime?.let { stringResource(R.string.reminds_at, it) },
                     )
                     if (meta.isNotEmpty()) {
                         Text(
@@ -137,7 +152,7 @@ fun RuleDetailScreen(
                         )
                     }
                     Text(
-                        "${formatDateMedium(loadedReport.from)} – ${formatDateMedium(loadedReport.to)}",
+                        "${formatDateMedium(loadedReport.from, locale)} – ${formatDateMedium(loadedReport.to, locale)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -155,7 +170,7 @@ fun RuleDetailScreen(
                     FilterChip(
                         selected = range == r,
                         onClick = { range = r },
-                        label = { Text(r.label) },
+                        label = { Text(statsRangeLabel(r)) },
                     )
                 }
             }
@@ -169,7 +184,7 @@ fun RuleDetailScreen(
                 ) {
                     if (loaded) {
                         Text(
-                            "Task not found.",
+                            stringResource(R.string.rule_not_found),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -192,18 +207,21 @@ fun RuleDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                "Streak",
+                                stringResource(R.string.rule_streak),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                "Current ${streak.current} · Best ${streak.best}",
+                                stringResource(R.string.rule_current_best, streak.current, streak.best),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             streak.longestRunStart?.let { start ->
                                 Text(
-                                    "Best run started ${formatDateMedium(start)}",
+                                    stringResource(
+                                        R.string.rule_best_run_started,
+                                        formatDateMedium(start, locale),
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -219,12 +237,18 @@ fun RuleDetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (showTable) "Occurrences" else "Heatmap",
+                        stringResource(
+                            if (showTable) R.string.rule_occurrences else R.string.rule_heatmap,
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = { showTable = !showTable }) {
-                        Text(if (showTable) "View heatmap" else "View as table")
+                        Text(
+                            stringResource(
+                                if (showTable) R.string.rule_view_heatmap else R.string.rule_view_table,
+                            ),
+                        )
                     }
                 }
             }
@@ -234,7 +258,7 @@ fun RuleDetailScreen(
                 if (rows.isEmpty()) {
                     item(key = "no-occurrences") {
                         Text(
-                            "No occurrences in this range.",
+                            stringResource(R.string.rule_no_occurrences),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -251,7 +275,7 @@ fun RuleDetailScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            OccurrenceHeatmap(data)
+                            OccurrenceHeatmap(data, weekStartsOn)
                         }
                     }
                 }
@@ -266,6 +290,7 @@ fun RuleDetailScreen(
 
 @Composable
 private fun OccurrenceTableRow(occ: Occurrence) {
+    val locale = appLocale()
     Card(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -275,17 +300,17 @@ private fun OccurrenceTableRow(occ: Occurrence) {
             StatusGlyph(
                 status = occ.status,
                 size = 15.dp,
-                contentDescription = statusLabel(occ.status),
+                contentDescription = localizedStatusLabel(occ.status),
             )
             Column(Modifier.weight(1f)) {
                 Text(
-                    formatDayLabel(occ.scheduledDate),
+                    formatDayLabel(occ.scheduledDate, locale),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                 )
                 val details = listOfNotNull(
-                    statusLabel(occ.status),
-                    occ.dueTime?.let { "due $it" },
+                    localizedStatusLabel(occ.status),
+                    occ.dueTime?.let { stringResource(R.string.due_at, it) },
                     occ.note?.takeIf { it.isNotBlank() },
                 )
                 Text(
@@ -310,7 +335,11 @@ private val HEATMAP_PITCH = HEATMAP_CELL + HEATMAP_GAP
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OccurrenceHeatmap(report: RuleReport) {
+private fun OccurrenceHeatmap(
+    report: RuleReport,
+    weekStartsOn: WeekStart = WeekStart.MONDAY,
+) {
+    val locale = appLocale()
     val doneColor = statusColor(OccurrenceStatus.DONE)
     val missedColor = statusColor(OccurrenceStatus.MISSED)
     val skippedColor = statusColor(OccurrenceStatus.SKIPPED)
@@ -319,14 +348,25 @@ private fun OccurrenceHeatmap(report: RuleReport) {
     val byDate = remember(report.occurrences) {
         report.occurrences.associateBy { it.scheduledDate }
     }
-    val start = remember(report.from) { weekStart(report.from) }
-    val lastMonday = remember(report.to) { weekStart(report.to) }
+    val start = remember(report.from, weekStartsOn) {
+        weekStart(report.from, weekStartsOn.firstDay)
+    }
+    val lastMonday = remember(report.to, weekStartsOn) {
+        weekStart(report.to, weekStartsOn.firstDay)
+    }
     val weeks = remember(start, lastMonday) {
         ((Dates.daysBetween(start, lastMonday) / 7) + 1).coerceAtLeast(1)
     }
     val counts = report.summary.counts
-    val summary = "Heatmap from ${formatDateMedium(report.from)} to ${formatDateMedium(report.to)}: " +
-        "${counts.done} done, ${counts.missed} missed, ${counts.skipped} skipped, ${counts.pending} pending."
+    val summary = stringResource(
+        R.string.rule_heatmap_summary,
+        formatDateMedium(report.from, locale),
+        formatDateMedium(report.to, locale),
+        counts.done,
+        counts.missed,
+        counts.skipped,
+        counts.pending,
+    )
     val gridWidth = HEATMAP_PITCH * weeks - HEATMAP_GAP
     val gridHeight = HEATMAP_PITCH * 7 - HEATMAP_GAP
 
@@ -413,7 +453,7 @@ private fun OccurrenceHeatmap(report: RuleReport) {
                 ) {
                     StatusGlyph(status = status, size = 11.dp)
                     Text(
-                        statusLabel(status),
+                        localizedStatusLabel(status),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -437,14 +477,14 @@ private fun OccurrenceHeatmap(report: RuleReport) {
                     }
                 }
                 Text(
-                    "None",
+                    stringResource(R.string.rule_none),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
         Text(
-            "Weeks run Monday to Sunday; cells cover this range only.",
+            stringResource(R.string.rule_weeks_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

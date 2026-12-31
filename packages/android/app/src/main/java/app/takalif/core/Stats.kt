@@ -304,3 +304,77 @@ fun buildReport(
         },
     )
 }
+
+/** One month's slice of a year-in-review. */
+data class MonthReview(
+    val month: Int,
+    val adherence: Double?,
+    val counts: OccurrenceCounts,
+)
+
+/**
+ * Optional year-in-review: the whole year's adherence, the strongest and
+ * toughest month, and the most consistent task. Everything is derived from the
+ * same ledger rows as [buildReport]; months with nothing elapsed stay null
+ * rather than reading as 0%.
+ */
+data class YearReview(
+    val year: Int,
+    val overall: AdherenceSummary,
+    val months: List<MonthReview>,
+    val bestMonth: MonthReview?,
+    val toughestMonth: MonthReview?,
+    val mostConsistentRule: RuleBreakdown?,
+)
+
+fun buildYearReview(
+    settings: Settings,
+    today: LocalDate,
+    year: Int,
+    occurrences: List<Occurrence>,
+    rules: List<RuleSummaryRef>,
+): YearReview {
+    val inYear = occurrences.filter { it.scheduledDate.startsWith("$year-") }
+    val months = (1..12).map { month ->
+        val prefix = "$year-${month.toString().padStart(2, '0')}"
+        val slice = inYear.filter { it.scheduledDate.startsWith(prefix) }
+        val counts = countOccurrences(slice)
+        val denominator = counts.done + counts.missed
+        MonthReview(
+            month = month,
+            adherence = if (denominator == 0) null else counts.done.toDouble() / denominator,
+            counts = counts,
+        )
+    }
+    val withData = months.filter { it.adherence != null }
+    val bestMonth = withData.maxWithOrNull(
+        compareBy<MonthReview> { it.adherence ?: 0.0 }
+            .thenBy { it.counts.done }
+            .thenByDescending { it.month },
+    )
+    val toughestMonth = months
+        .filter { it.counts.missed > 0 }
+        .maxWithOrNull(compareBy<MonthReview> { it.counts.missed }.thenByDescending { it.month })
+    val perRule = buildReport(
+        settings = settings,
+        today = today,
+        from = "$year-01-01",
+        to = "$year-12-31",
+        occurrences = inYear,
+        rules = rules,
+    ).perRule
+    val mostConsistent = perRule
+        .filter { it.summary.counts.done + it.summary.counts.missed > 0 }
+        .maxWithOrNull(
+            compareBy<RuleBreakdown> { it.summary.adherence ?: 0.0 }
+                .thenBy { it.summary.counts.done },
+        )
+    return YearReview(
+        year = year,
+        overall = summarise(inYear, today, settings),
+        months = months,
+        bestMonth = bestMonth,
+        toughestMonth = toughestMonth,
+        mostConsistentRule = mostConsistent,
+    )
+}
