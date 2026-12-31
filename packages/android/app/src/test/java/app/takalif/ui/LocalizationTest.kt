@@ -41,6 +41,27 @@ class LocalizationTest {
     }
 
     @Test
+    @Config(qualifiers = "ar-rSA")
+    fun systemDefaultFollowsAnArabicDeviceLocale() {
+        saveAppLanguage(context, AppLanguage.SYSTEM)
+        val localized = localizedContext(context)
+        assertEquals("ar", localized.resources.configuration.locales[0].language)
+        assertEquals(View.LAYOUT_DIRECTION_RTL, localized.resources.configuration.layoutDirection)
+        assertEquals("اليوم", localized.getString(R.string.tab_today))
+        assertEquals("الإعدادات", localized.getString(R.string.tab_settings))
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS")
+    fun systemDefaultStaysEnglishOnAnEnglishDevice() {
+        saveAppLanguage(context, AppLanguage.SYSTEM)
+        val localized = localizedContext(context)
+        assertEquals("en", localized.resources.configuration.locales[0].language)
+        assertEquals(View.LAYOUT_DIRECTION_LTR, localized.resources.configuration.layoutDirection)
+        assertEquals("Today", localized.getString(R.string.tab_today))
+    }
+
+    @Test
     fun englishPreferenceKeepsLtrLayout() {
         saveAppLanguage(context, AppLanguage.ENGLISH)
         val localized = localizedContext(context)
