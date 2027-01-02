@@ -2,6 +2,8 @@ package app.takalif.ui
 
 import android.content.Context
 import android.content.res.Configuration
+import android.text.TextUtils
+import android.view.View
 import java.util.Locale
 
 /** Device-local UI preferences (not ledger data, not included in backups). */
@@ -50,6 +52,10 @@ fun saveAppLanguage(context: Context, language: AppLanguage) {
         .putString(KEY_LANGUAGE, language.name)
         .apply()
 }
+
+/** True for Arabic, Hebrew, Persian, Urdu and other right-to-left locales. */
+fun isRtlLocale(locale: Locale): Boolean =
+    TextUtils.getLayoutDirectionFromLocale(locale) == View.LAYOUT_DIRECTION_RTL
 
 /** Wrap a base context with the chosen app language so resources and RTL follow it. */
 fun localizedContext(base: Context): Context {

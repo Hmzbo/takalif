@@ -17,15 +17,20 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import androidx.core.view.WindowCompat
 import app.takalif.R
 
@@ -213,6 +218,14 @@ fun TakalifTheme(
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val view = LocalView.current
+    val configuration = LocalConfiguration.current
+    // Compose does not inherit the window's RTL flag automatically when the
+    // activity overrides its locale, so derive layout direction from the
+    // active configuration and provide it to the whole composition.
+    val layoutDirection = remember(configuration) {
+        val locale = runCatching { configuration.locales[0] }.getOrNull() ?: Locale.getDefault()
+        if (isRtlLocale(locale)) LayoutDirection.Rtl else LayoutDirection.Ltr
+    }
     val colors = remember(dark, dynamicColor, context) {
         when {
             dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
@@ -232,12 +245,14 @@ fun TakalifTheme(
             }
         }
     }
-    MaterialTheme(
-        colorScheme = colors,
-        shapes = TakalifShapes,
-        typography = TakalifTypography,
-        content = content,
-    )
+    CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+        MaterialTheme(
+            colorScheme = colors,
+            shapes = TakalifShapes,
+            typography = TakalifTypography,
+            content = content,
+        )
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

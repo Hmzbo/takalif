@@ -71,6 +71,13 @@ class LocalizationTest {
     }
 
     @Test
+    fun isRtlLocaleFollowsTextDirection() {
+        assertTrue(isRtlLocale(java.util.Locale.forLanguageTag("ar")))
+        assertTrue(isRtlLocale(java.util.Locale.forLanguageTag("ar-SA")))
+        assertTrue(!isRtlLocale(java.util.Locale.forLanguageTag("en")))
+    }
+
+    @Test
     fun weekStartPreferenceRoundTripsAndFallsBackSafely() {
         assertEquals(WeekStart.MONDAY, loadWeekStart(context))
         saveWeekStart(context, WeekStart.SATURDAY)
