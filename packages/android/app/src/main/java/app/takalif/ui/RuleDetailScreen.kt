@@ -43,11 +43,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.takalif.R
 import app.takalif.core.CalendarKind
@@ -340,6 +342,7 @@ private fun OccurrenceHeatmap(
     weekStartsOn: WeekStart = WeekStart.MONDAY,
 ) {
     val locale = appLocale()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val doneColor = statusColor(OccurrenceStatus.DONE)
     val missedColor = statusColor(OccurrenceStatus.MISSED)
     val skippedColor = statusColor(OccurrenceStatus.SKIPPED)
@@ -389,10 +392,11 @@ private fun OccurrenceHeatmap(
                 val radius = CornerRadius(3.dp.toPx())
                 val cellSize = Size(cellPx, cellPx)
                 for (week in 0 until weeks) {
+                    val column = if (rtl) weeks - 1 - week else week
                     for (dow in 0..6) {
                         val day = Dates.addDays(start, week * 7 + dow)
                         if (day < report.from || day > report.to) continue
-                        val topLeft = Offset(week * pitchPx, dow * pitchPx)
+                        val topLeft = Offset(column * pitchPx, dow * pitchPx)
                         val occ = byDate[day]
                         if (occ == null) {
                             drawRoundRect(

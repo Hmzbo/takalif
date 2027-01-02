@@ -3,13 +3,17 @@ package app.takalif
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModelProvider
 import app.takalif.data.TakalifDatabase
@@ -20,6 +24,7 @@ import app.takalif.ui.TakalifTheme
 import app.takalif.ui.TakalifViewModel
 import app.takalif.ui.WeekStart
 import app.takalif.ui.isDynamicColorEnabled
+import app.takalif.ui.isRtlLocale
 import app.takalif.ui.loadAppLanguage
 import app.takalif.ui.loadWeekStart
 import app.takalif.ui.localizedContext
@@ -57,33 +62,40 @@ class MainActivity : ComponentActivity() {
         dynamicColor = isDynamicColorEnabled(applicationContext)
         weekStartsOn = loadWeekStart(applicationContext)
         language = loadAppLanguage(applicationContext)
+        val rtl = isRtlLocale(resources.configuration.locales[0])
+        window.decorView.layoutDirection =
+            if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         pendingDate = intent?.getStringExtra(EXTRA_DATE)
         val db = TakalifDatabase.get(applicationContext)
         val repo = TakalifRepository(db)
         val viewModel = ViewModelProvider(this, TakalifViewModel.Factory(repo))[TakalifViewModel::class.java]
         setContent {
-            TakalifTheme(dynamicColor = dynamicColor) {
-                TakalifApp(
-                    viewModel = viewModel,
-                    initialDate = pendingDate,
-                    onDateConsumed = { pendingDate = null },
-                    dynamicColor = dynamicColor,
-                    onDynamicColorChange = { enabled ->
-                        setDynamicColorEnabled(applicationContext, enabled)
-                        dynamicColor = enabled
-                    },
-                    weekStartsOn = weekStartsOn,
-                    onWeekStartsOnChange = { start ->
-                        saveWeekStart(applicationContext, start)
-                        weekStartsOn = start
-                    },
-                    language = language,
-                    onLanguageChange = { option ->
-                        saveAppLanguage(applicationContext, option)
-                        language = option
-                        recreate()
-                    },
-                )
+            val layoutDirection =
+                if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                TakalifTheme(dynamicColor = dynamicColor) {
+                    TakalifApp(
+                        viewModel = viewModel,
+                        initialDate = pendingDate,
+                        onDateConsumed = { pendingDate = null },
+                        dynamicColor = dynamicColor,
+                        onDynamicColorChange = { enabled ->
+                            setDynamicColorEnabled(applicationContext, enabled)
+                            dynamicColor = enabled
+                        },
+                        weekStartsOn = weekStartsOn,
+                        onWeekStartsOnChange = { start ->
+                            saveWeekStart(applicationContext, start)
+                            weekStartsOn = start
+                        },
+                        language = language,
+                        onLanguageChange = { option ->
+                            saveAppLanguage(applicationContext, option)
+                            language = option
+                            recreate()
+                        },
+                    )
+                }
             }
         }
     }
