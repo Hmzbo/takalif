@@ -59,8 +59,10 @@ import app.takalif.data.TakalifRepository
 import app.takalif.notifications.ReminderNotifications
 import app.takalif.notifications.ReminderScheduler
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Settings: device preferences (auto-saved with validation), Time away,
@@ -235,9 +237,20 @@ fun SettingsScreen(
 
     // Permission/exact-alarm changes may unblock catch-up reminders or allow
     // exact scheduling; refresh once the user returns from system settings.
+    var lastReminderPermissionKey by remember {
+        mutableStateOf(notificationsEnabled to exactAlarmsAllowed)
+    }
     LaunchedEffect(notificationsEnabled, exactAlarmsAllowed) {
-        if (notificationsEnabled) {
-            runCatching { ReminderScheduler.refresh(context, repo) }
+        val key = notificationsEnabled to exactAlarmsAllowed
+        if (key != lastReminderPermissionKey) {
+            lastReminderPermissionKey = key
+            if (notificationsEnabled) {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        ReminderScheduler.refresh(context, repo)
+                    }
+                }
+            }
         }
     }
 

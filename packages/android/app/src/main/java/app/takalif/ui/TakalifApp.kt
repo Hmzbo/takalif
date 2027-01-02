@@ -1,6 +1,8 @@
 package app.takalif.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -30,10 +32,12 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +45,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.annotation.StringRes
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -52,8 +55,12 @@ import app.takalif.core.Rule
 import app.takalif.notifications.ReminderScheduler
 import app.takalif.widget.TodayWidget
 import androidx.glance.appwidget.updateAll
+import androidx.annotation.StringRes
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class Tab(@param:StringRes val labelRes: Int, val icon: ImageVector) {
     TODAY(R.string.tab_today, Icons.Default.Check),
@@ -87,7 +94,7 @@ fun TakalifApp(
     val context = LocalContext.current.applicationContext
 
     LaunchedEffect(Unit) {
-        viewModel.start(deviceTimeZone)
+        viewModel.start(deviceTimeZone, weekStartsOn)
     }
 
     val loaded = state.ready && state.settings != null && state.today != null
@@ -100,9 +107,40 @@ fun TakalifApp(
 
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { Tab.entries.size })
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val saveableStateHolder = rememberSaveableStateHolder()
     val snackbarHostState = remember { SnackbarHostState() }
     val view = LocalView.current
     var todayDate by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // One haptic per settled tab change: nav taps fire it immediately and
+    // remember their target so the settle effect does not repeat it; swipes
+    // fire it once when the pager settles (a cancelled drag fires none).
+    val hapticGate = remember(view) {
+        TabHapticGate(initialPage = pagerState.settledPage) { view.performTickHaptic() }
+    }
+    val pagerJob = remember { arrayOfNulls<Job>(1) }
+    val goToTab: (Int) -> Unit = { index ->
+        if (pagerState.settledPage != index || pagerState.isScrollInProgress) {
+            hapticGate.tickForNavigation(index)
+            selectedTab = index
+            pagerJob[0]?.cancel()
+            pagerJob[0] = scope.launch {
+                pagerState.animateScrollToPage(
+                    page = index,
+                    animationSpec = tween(
+                        durationMillis = 240,
+                        easing = FastOutSlowInEasing,
+                    ),
+                )
+            }
+        }
+    }
+    LaunchedEffect(pagerState.settledPage) {
+        val page = pagerState.settledPage
+        selectedTab = page
+        hapticGate.onSettled(page)
+    }
 
     // Full-screen task form destination (New, template or Edit), shared by Today and Tasks.
     var formOpen by rememberSaveable { mutableStateOf(false) }
@@ -155,34 +193,31 @@ fun TakalifApp(
     LaunchedEffect(initialDate) {
         if (initialDate != null) {
             todayDate = initialDate
-            scope.launch { pagerState.scrollToPage(Tab.TODAY.ordinal) }
+            pagerJob[0]?.cancel()
+            selectedTab = Tab.TODAY.ordinal
+            hapticGate.onSettled(Tab.TODAY.ordinal)
+            pagerState.scrollToPage(Tab.TODAY.ordinal)
             onDateConsumed()
         }
     }
 
     // Reschedule local reminder alarms and refresh the home-screen widget on
-    // start and after any mutation.
+    // start and after any mutation. Alarm scheduling and Room reads stay off
+    // the main thread so tab content stays responsive.
     LaunchedEffect(state.ready, state.revision) {
         if (state.ready) {
-            runCatching { ReminderScheduler.refresh(context, viewModel.repo) }
+            withContext(Dispatchers.IO) {
+                runCatching { ReminderScheduler.refresh(context, viewModel.repo) }
+            }
             runCatching { TodayWidget().updateAll(context) }
-        }
-    }
-
-    // Subtle tick when a tab change settles.
-    var lastHapticPage by remember { mutableStateOf(pagerState.currentPage) }
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage != lastHapticPage) {
-            lastHapticPage = pagerState.currentPage
-            view.performTickHaptic()
         }
     }
 
     // System back from a secondary page returns to Today before leaving.
     BackHandler(
-        enabled = !formOpen && detailRuleId == null && pagerState.currentPage != Tab.TODAY.ordinal,
+        enabled = !formOpen && detailRuleId == null && selectedTab != Tab.TODAY.ordinal,
     ) {
-        scope.launch { pagerState.animateScrollToPage(Tab.TODAY.ordinal) }
+        goToTab(Tab.TODAY.ordinal)
     }
 
     val onMutated: () -> Unit = { viewModel.onMutated() }
@@ -204,12 +239,10 @@ fun TakalifApp(
                 if (showNavigation) {
                     Tab.entries.forEachIndexed { index, item ->
                         NavigationSuiteItem(
-                            selected = pagerState.currentPage == index,
+                            selected = selectedTab == index,
                             onClick = {
                                 if (index != Tab.STATS.ordinal) detailRuleId = null
-                                if (pagerState.currentPage != index) {
-                                    scope.launch { pagerState.animateScrollToPage(index) }
-                                }
+                                goToTab(index)
                             },
                             icon = { Icon(item.icon, contentDescription = null) },
                             label = { Text(stringResource(item.labelRes)) },
@@ -228,7 +261,7 @@ fun TakalifApp(
                     if (
                         !formOpen &&
                         detailRuleId == null &&
-                        pagerState.currentPage == Tab.TODAY.ordinal
+                        selectedTab == Tab.TODAY.ordinal
                     ) {
                         FloatingActionButton(onClick = openNewTask) {
                             Icon(
@@ -248,57 +281,63 @@ fun TakalifApp(
                                 userScrollEnabled = !formOpen && detailRuleId == null,
                                 beyondViewportPageCount = 1,
                             ) { page ->
-                                when (Tab.entries[page]) {
-                                    Tab.TODAY -> TodayScreen(
-                                        repo = viewModel.repo,
-                                        refreshToken = revision,
-                                        date = todayDate,
-                                        onDateChange = { todayDate = it },
-                                        onMutated = onMutated,
-                                        onNewTask = openNewTask,
-                                        onCreateFromTemplate = openTemplateTask,
-                                        snackbarHostState = snackbarHostState,
-                                        weekStartsOn = weekStartsOn,
-                                        defaultCalendar = state.settings?.defaultCalendar ?: CalendarKind.GREGORIAN,
-                                    )
-                                    Tab.CALENDAR -> CalendarScreen(
-                                        repo = viewModel.repo,
-                                        refreshToken = revision,
-                                        onSelectDate = { date ->
-                                            todayDate = date
-                                            scope.launch { pagerState.animateScrollToPage(Tab.TODAY.ordinal) }
-                                        },
-                                        weekStartsOn = weekStartsOn,
-                                    )
-                                    Tab.TASKS -> TasksScreen(
-                                        repo = viewModel.repo,
-                                        refreshToken = revision,
-                                        onMutated = onMutated,
-                                        onNewTask = openNewTask,
-                                        onEditRule = openEditTask,
-                                        defaultCalendar = state.settings?.defaultCalendar ?: CalendarKind.GREGORIAN,
-                                    )
-                                    Tab.STATS -> StatsScreen(
-                                        repo = viewModel.repo,
-                                        refreshToken = revision,
-                                        onOpenRule = { detailRuleId = it },
-                                    )
-                                    Tab.SETTINGS -> SettingsScreen(
-                                        repo = viewModel.repo,
-                                        refreshToken = revision,
-                                        onMutated = onMutated,
-                                        initialSettings = state.settings,
-                                        initialSkipPeriods = state.skipPeriods,
-                                        onLeave = {
-                                            scope.launch { pagerState.animateScrollToPage(Tab.TODAY.ordinal) }
-                                        },
-                                        dynamicColor = dynamicColor,
-                                        onDynamicColorChange = onDynamicColorChange,
-                                        weekStartsOn = weekStartsOn,
-                                        onWeekStartsOnChange = onWeekStartsOnChange,
-                                        language = language,
-                                        onLanguageChange = onLanguageChange,
-                                    )
+                                saveableStateHolder.SaveableStateProvider(Tab.entries[page].name) {
+                                    when (Tab.entries[page]) {
+                                        Tab.TODAY -> TodayScreen(
+                                            repo = viewModel.repo,
+                                            refreshToken = revision,
+                                            date = todayDate,
+                                            onDateChange = { todayDate = it },
+                                            onMutated = onMutated,
+                                            onNewTask = openNewTask,
+                                            onCreateFromTemplate = openTemplateTask,
+                                            snackbarHostState = snackbarHostState,
+                                            weekStartsOn = weekStartsOn,
+                                            defaultCalendar = state.settings?.defaultCalendar ?: CalendarKind.GREGORIAN,
+                                            cache = viewModel.screenCache,
+                                        )
+                                        Tab.CALENDAR -> CalendarScreen(
+                                            repo = viewModel.repo,
+                                            refreshToken = revision,
+                                            onSelectDate = { date ->
+                                                todayDate = date
+                                                goToTab(Tab.TODAY.ordinal)
+                                            },
+                                            weekStartsOn = weekStartsOn,
+                                            cache = viewModel.screenCache,
+                                        )
+                                        Tab.TASKS -> TasksScreen(
+                                            repo = viewModel.repo,
+                                            refreshToken = revision,
+                                            onMutated = onMutated,
+                                            onNewTask = openNewTask,
+                                            onEditRule = openEditTask,
+                                            defaultCalendar = state.settings?.defaultCalendar ?: CalendarKind.GREGORIAN,
+                                            cache = viewModel.screenCache,
+                                        )
+                                        Tab.STATS -> StatsScreen(
+                                            repo = viewModel.repo,
+                                            refreshToken = revision,
+                                            onOpenRule = { detailRuleId = it },
+                                            cache = viewModel.screenCache,
+                                        )
+                                        Tab.SETTINGS -> SettingsScreen(
+                                            repo = viewModel.repo,
+                                            refreshToken = revision,
+                                            onMutated = onMutated,
+                                            initialSettings = state.settings,
+                                            initialSkipPeriods = state.skipPeriods,
+                                            onLeave = {
+                                                goToTab(Tab.TODAY.ordinal)
+                                            },
+                                            dynamicColor = dynamicColor,
+                                            onDynamicColorChange = onDynamicColorChange,
+                                            weekStartsOn = weekStartsOn,
+                                            onWeekStartsOnChange = onWeekStartsOnChange,
+                                            language = language,
+                                            onLanguageChange = onLanguageChange,
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -109,10 +109,27 @@ fun TodayScreen(
     snackbarHostState: SnackbarHostState? = null,
     weekStartsOn: WeekStart = WeekStart.MONDAY,
     defaultCalendar: CalendarKind = CalendarKind.GREGORIAN,
+    cache: ScreenCache? = null,
 ) {
-    var snapshot by remember { mutableStateOf<DaySnapshot?>(null) }
-    var settings by remember { mutableStateOf<Settings?>(null) }
-    var weekOccurrences by remember { mutableStateOf<Map<String, List<Occurrence>>>(emptyMap()) }
+    val screenCache = cache ?: remember { ScreenCache() }
+    val cacheHit = screenCache.todayCacheValid &&
+        screenCache.todayRequestKey == date &&
+        screenCache.todaySnapshot != null
+    var snapshot by remember { mutableStateOf(if (cacheHit) screenCache.todaySnapshot else null) }
+    var settings by remember { mutableStateOf(if (cacheHit) screenCache.todaySettings else null) }
+    val initialWeek = remember {
+        val snap = if (cacheHit) screenCache.todaySnapshot else null
+        if (snap != null) {
+            val from = weekStart(snap.date, weekStartsOn.firstDay)
+            val to = Dates.addDays(from, 6)
+            screenCache.lastOccurrences(from, to)
+                ?.groupBy { it.scheduledDate }
+                .orEmpty()
+        } else {
+            emptyMap()
+        }
+    }
+    var weekOccurrences by remember { mutableStateOf(initialWeek) }
     var message by remember { mutableStateOf<String?>(null) }
     var noteTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var dismissedPromptKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -125,18 +142,40 @@ fun TodayScreen(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     LaunchedEffect(refreshToken, date) {
-        settings = repo.settings()
-        snapshot = repo.day(date)
+        if (
+            screenCache.todayCacheValid &&
+            screenCache.todayLoadedRevision == refreshToken &&
+            screenCache.todayRequestKey == date &&
+            screenCache.todaySnapshot != null
+        ) {
+            settings = screenCache.todaySettings
+            snapshot = screenCache.todaySnapshot
+            return@LaunchedEffect
+        }
+        val loadedSettings = repo.settings()
+        val loadedSnapshot = repo.day(date)
+        settings = loadedSettings
+        snapshot = loadedSnapshot
+        screenCache.todaySettings = loadedSettings
+        screenCache.todaySnapshot = loadedSnapshot
+        screenCache.todayRequestKey = date
+        screenCache.todayCacheValid = true
+        screenCache.todayLoadedRevision = refreshToken
     }
 
     val anchor = snapshot?.date
-    LaunchedEffect(refreshToken, anchor) {
+    LaunchedEffect(refreshToken, anchor, weekStartsOn) {
         if (anchor != null) {
             val from = weekStart(anchor, weekStartsOn.firstDay)
             val to = Dates.addDays(from, 6)
-            weekOccurrences = runCatching {
-                repo.occurrences(from, to).groupBy { it.scheduledDate }
-            }.getOrDefault(emptyMap())
+            val cached = screenCache.cachedOccurrences(from, to, refreshToken)
+            if (cached != null) {
+                weekOccurrences = cached.groupBy { it.scheduledDate }
+                return@LaunchedEffect
+            }
+            val loaded = runCatching { repo.occurrences(from, to) }.getOrDefault(emptyList())
+            screenCache.putOccurrences(from, to, refreshToken, loaded)
+            weekOccurrences = loaded.groupBy { it.scheduledDate }
         }
     }
 
