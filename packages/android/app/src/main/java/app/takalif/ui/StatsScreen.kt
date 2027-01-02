@@ -67,22 +67,46 @@ fun StatsScreen(
     repo: TakalifRepository,
     refreshToken: Int,
     onOpenRule: (String) -> Unit = {},
+    cache: ScreenCache? = null,
 ) {
-    var today by remember { mutableStateOf<String?>(null) }
+    val screenCache = cache ?: remember { ScreenCache() }
+    val cacheAvailable = screenCache.appToday != null
+    var today by remember { mutableStateOf(if (cacheAvailable) screenCache.appToday else null) }
     var range by rememberSaveable { mutableStateOf(StatsRange.MONTH) }
     var showTable by rememberSaveable { mutableStateOf(false) }
-    var report by remember { mutableStateOf<PeriodReport?>(null) }
+    var report by remember {
+        mutableStateOf(
+            if (screenCache.statsRange == range) screenCache.statsReport else null,
+        )
+    }
     var showYearReview by rememberSaveable { mutableStateOf(false) }
     var yearReview by remember { mutableStateOf<YearReview?>(null) }
     val scope = rememberCoroutineScope()
     val locale = appLocale()
 
     LaunchedEffect(refreshToken) {
-        today = repo.today()
+        if (screenCache.appRevision == refreshToken && screenCache.appToday != null) {
+            today = screenCache.appToday
+        } else {
+            today = repo.today()
+        }
     }
     LaunchedEffect(refreshToken, today, range) {
         val t = today ?: return@LaunchedEffect
-        report = repo.buildPeriodReport(Dates.addDays(t, -range.spanDays), t)
+        if (
+            screenCache.statsRevision == refreshToken &&
+            screenCache.statsRange == range &&
+            screenCache.statsReport != null
+        ) {
+            report = screenCache.statsReport
+            return@LaunchedEffect
+        }
+        val loaded = repo.buildPeriodReport(Dates.addDays(t, -range.spanDays), t)
+        report = loaded
+        screenCache.statsReport = loaded
+        screenCache.statsRange = range
+        screenCache.statsToday = t
+        screenCache.statsRevision = refreshToken
     }
 
     Column(

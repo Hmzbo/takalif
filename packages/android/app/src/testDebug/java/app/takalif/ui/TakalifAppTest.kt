@@ -107,6 +107,45 @@ class TakalifAppTest {
     }
 
     @Test
+    fun switchingAcrossMultipleTabsKeepsPageStateAndSelectedTab() {
+        val viewModel = TakalifViewModel(newRepo())
+        composeRule.setContent {
+            TakalifTheme(dynamicColor = false) {
+                TakalifApp(viewModel = viewModel, deviceTimeZone = "UTC")
+            }
+        }
+        waitForTabSelected(Tab.TODAY)
+        waitForText("New task")
+
+        composeRule.onNodeWithTag("nav-calendar").performClick()
+        waitForTabSelected(Tab.CALENDAR)
+        waitForText("Month")
+        composeRule.onNodeWithText("Month").performClick()
+        composeRule.waitUntilPumping("calendar month mode") {
+            runCatching { composeRule.onNodeWithText("Month").assertIsSelected() }.isSuccess
+        }
+
+        composeRule.onNodeWithTag("nav-stats").performClick()
+        waitForTabSelected(Tab.STATS)
+        waitForText("Adherence")
+
+        composeRule.onNodeWithTag("nav-settings").performClick()
+        waitForTabSelected(Tab.SETTINGS)
+        waitForText("General")
+
+        composeRule.onNodeWithTag("nav-today").performClick()
+        waitForTabSelected(Tab.TODAY)
+        waitForText("New task")
+
+        // Returning to Calendar restores its saved month mode.
+        composeRule.onNodeWithTag("nav-calendar").performClick()
+        waitForTabSelected(Tab.CALENDAR)
+        composeRule.waitUntilPumping("calendar month mode restored") {
+            runCatching { composeRule.onNodeWithText("Month").assertIsSelected() }.isSuccess
+        }
+    }
+
+    @Test
     fun statsRuleOpensDetailOverlayAndBackReturnsToStats() {
         val repo = newRepo()
         val rule = runBlocking {

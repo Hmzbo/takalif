@@ -82,15 +82,34 @@ fun CalendarScreen(
     refreshToken: Int,
     onSelectDate: (String) -> Unit,
     weekStartsOn: WeekStart = WeekStart.MONDAY,
+    cache: ScreenCache? = null,
 ) {
-    var settings by remember { mutableStateOf<Settings?>(null) }
-    var today by remember { mutableStateOf<String?>(null) }
+    val screenCache = cache ?: remember { ScreenCache() }
+    val cacheAvailable = screenCache.appSettings != null && screenCache.appToday != null
+    var settings by remember { mutableStateOf(if (cacheAvailable) screenCache.appSettings else null) }
+    var today by remember { mutableStateOf(if (cacheAvailable) screenCache.appToday else null) }
     var mode by rememberSaveable { mutableStateOf(CalendarMode.WEEK) }
     var anchor by rememberSaveable { mutableStateOf<String?>(null) }
-    var occurrences by remember { mutableStateOf<List<Occurrence>?>(null) }
-    var rules by remember { mutableStateOf<Map<String, Rule>>(emptyMap()) }
+    var rules by remember {
+        mutableStateOf<Map<String, Rule>>(
+            if (cacheAvailable) {
+                screenCache.appRules?.associateBy { it.id }.orEmpty()
+            } else {
+                emptyMap()
+            },
+        )
+    }
 
     LaunchedEffect(refreshToken) {
+        if (
+            screenCache.appRevision == refreshToken &&
+            screenCache.appSettings != null &&
+            screenCache.appToday != null
+        ) {
+            settings = screenCache.appSettings
+            today = screenCache.appToday
+            return@LaunchedEffect
+        }
         settings = repo.settings()
         today = repo.today()
     }
@@ -110,11 +129,35 @@ fun CalendarScreen(
             CalRange(cells.first(), cells.last(), cells, month = m, year = y)
         }
     }
+    var occurrences by remember {
+        mutableStateOf(
+            range?.let {
+                screenCache.cachedOccurrences(it.from, it.to, refreshToken)
+                    ?: screenCache.lastOccurrences(it.from, it.to)
+            },
+        )
+    }
 
     LaunchedEffect(refreshToken, range) {
         val r = range ?: return@LaunchedEffect
-        rules = repo.rules(includeArchived = true).associateBy { it.id }
-        occurrences = repo.occurrences(r.from, r.to)
+        val cachedRules =
+            if (screenCache.appRevision == refreshToken) {
+                screenCache.appRules?.associateBy { it.id }
+            } else {
+                null
+            }
+        val cachedOccurrences = screenCache.cachedOccurrences(r.from, r.to, refreshToken)
+        if (cachedRules != null) rules = cachedRules
+        if (cachedRules != null && cachedOccurrences != null) {
+            occurrences = cachedOccurrences
+            return@LaunchedEffect
+        }
+        if (cachedRules == null) {
+            rules = repo.rules(includeArchived = true).associateBy { it.id }
+        }
+        val loaded = repo.occurrences(r.from, r.to)
+        occurrences = loaded
+        screenCache.putOccurrences(r.from, r.to, refreshToken, loaded)
     }
 
     val byDate = remember(occurrences) {

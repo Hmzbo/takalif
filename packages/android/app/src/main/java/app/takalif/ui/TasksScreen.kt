@@ -100,17 +100,35 @@ fun TasksScreen(
     onNewTask: () -> Unit = {},
     onEditRule: (Rule) -> Unit = {},
     defaultCalendar: CalendarKind = CalendarKind.GREGORIAN,
+    cache: ScreenCache? = null,
 ) {
-    var rules by remember { mutableStateOf<List<Rule>?>(null) }
-    var today by remember { mutableStateOf("") }
+    val screenCache = cache ?: remember { ScreenCache() }
+    val cacheAvailable = screenCache.appRules != null && screenCache.appToday != null
+    var rules by remember {
+        mutableStateOf(if (cacheAvailable) screenCache.appRules else null)
+    }
+    var today by remember {
+        mutableStateOf(if (cacheAvailable) screenCache.appToday.orEmpty() else "")
+    }
     var confirmArchive by remember { mutableStateOf<Rule?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     LaunchedEffect(refreshToken) {
-        today = repo.today()
-        rules = repo.rules(includeArchived = true)
+        if (
+            screenCache.appRevision == refreshToken &&
+            screenCache.appRules != null &&
+            screenCache.appToday != null
+        ) {
+            today = screenCache.appToday.orEmpty()
+            rules = screenCache.appRules
+            return@LaunchedEffect
+        }
+        val loadedToday = repo.today()
+        val loadedRules = repo.rules(includeArchived = true)
+        today = loadedToday
+        rules = loadedRules
     }
 
     fun mutate(block: suspend () -> Unit) {
